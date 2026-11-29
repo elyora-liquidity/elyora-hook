@@ -12,8 +12,8 @@ Everything Elyora runs today (swap, liquidity shapes, limit orders closed from P
 |---|---|---|
 | `ElyoraFarm` | Stake any token, earn HYPE streamed over 7 days (a standalone reward contract) | Written, tested on a local chain |
 | `ElyoraHook` | Uniswap v4 hook: market-following fees, launch protection, limit orders that close themselves | Written, tested by simulation against the live Elysium PoolManager |
-| `ElyoraStakes` | Deposit HYPE, ELYORA or both. The vault holds one wide position in the plain ELYORA / HYPE Elyora Pool. Earn its trading fees plus HYPE rewards | Written, tested by simulation against the live Elysium PoolManager |
-| Order manager | Limit orders on any pool (including Montra pools), settled automatically when the price crosses | Planned |
+| `ElyoraStakes` | Deposit HYPE, ELYORA or both. The vault holds one wide position in the ELYORA / HYPE Elyora Pool (1%, no hook). Earn its trading fees plus HYPE rewards | Written, tested by simulation against the live Elysium PoolManager |
+| `ElyoraOrders` | Limit orders on any v4 pool, including Montra pools. Settled by the Elyora bot (or anyone) once the price crosses, then claimed. 1% of what the order bought | Written, tested by simulation against the live Elysium PoolManager |
 
 ## ElyoraStakes
 
@@ -51,6 +51,18 @@ There is no owner, admin, pause, upgrade or rescue function. `FEE_TO` (`0x710E3b
 - Beta cap on total liquidity until the audit.
 
 **Risk.** It is a liquidity position: the mix of ELYORA and HYPE changes with the price (impermanent loss).
+
+## ElyoraOrders
+
+Limit orders on any Uniswap v4 pool, including Montra pools.
+
+- **Place**: one tick range that holds only what you sell, above the price to sell currency0, below it to sell currency1. Selling HYPE: send it as value, the rest is refunded.
+- **Fill**: as the price trades through the range, the order converts and earns the pool's fees.
+- **Settle**: once the price has moved all the way through, anyone can call `settle` (the Elyora bot does it automatically). The liquidity leaves the pool, so the order cannot undo itself.
+- **Claim**: the owner takes everything the order holds, minus 1% of what it bought.
+- **Cancel**: before settlement, any time. 1% of any part already bought; nothing if nothing filled.
+
+Every order is its own position, so orders never share funds. Only the owner can claim or cancel. Protocol fees are booked per currency and can only be paid to `FEE_TO`. No owner, admin, pause or upgrade.
 
 ## ElyoraFarm
 
@@ -91,8 +103,8 @@ Permissions: `beforeInitialize`, `beforeSwap`, `afterSwap`. The deployed address
 
 Single-file versions for [Remix](https://remix.ethereum.org) and explorer verification are in [`flat/`](flat). They compile to the same bytecode as `src/`.
 
-1. Open Remix, create a file and paste [`flat/ElyoraStakes.flat.sol`](flat/ElyoraStakes.flat.sol), [`flat/ElyoraHook.flat.sol`](flat/ElyoraHook.flat.sol) or [`flat/ElyoraFarm.flat.sol`](flat/ElyoraFarm.flat.sol).
-2. Solidity compiler tab: version `0.8.24`, Advanced configurations: optimization on, 200 runs, EVM version `shanghai`, and tick **Use configuration file** or set `"viaIR": true`.
+1. Open Remix, create a file and paste [`flat/ElyoraStakes.flat.sol`](flat/ElyoraStakes.flat.sol), [`flat/ElyoraOrders.flat.sol`](flat/ElyoraOrders.flat.sol), [`flat/ElyoraHook.flat.sol`](flat/ElyoraHook.flat.sol) or [`flat/ElyoraFarm.flat.sol`](flat/ElyoraFarm.flat.sol).
+2. Solidity compiler tab: version `0.8.24`, turn on **Use a configuration file** and use the `remix.config.json` from [DEPLOY.md](DEPLOY.md) (optimizer 200, viaIR, shanghai).
 3. Compile.
 
 These contracts are not audited. Do not deploy them to mainnet with real funds. The hook also needs a CREATE2 deployment to an address ending in `0x20C0`, which a plain Remix deploy does not do.
@@ -102,7 +114,7 @@ These contracts are not audited. Do not deploy them to mainnet with real funds. 
 ```
 npm install
 npm test        # ElyoraFarm on a local chain (ganache)
-npm run sim     # ElyoraHook and ElyoraStakes against the live Elysium PoolManager with eth_simulateV1 (nothing is sent)
+npm run sim     # ElyoraStakes, ElyoraOrders and ElyoraHook against the live Elysium PoolManager with eth_simulateV1 (nothing is sent)
 ```
 
 Latest simulation of ElyoraStakes (plain ELYORA / HYPE pool created in the simulation at the Montra price, vault deployed, swaps through Uniswap's Universal Router):
@@ -115,6 +127,15 @@ Latest simulation of ElyoraStakes (plain ELYORA / HYPE pool created in the simul
 - after everyone left, no meaningful tokens remained in the vault; the beta cap refused an oversized deposit until raised
 - gas: deposit both ~375k, HYPE only ~287k, claim ~344k, withdraw to HYPE ~299k
 
+Latest simulation of ElyoraOrders:
+
+- buy order placed with HYPE on the MONTRA / HYPE 1% pool, unused HYPE refunded; an order on the wrong side of the price is refused
+- settling before the price crossed is refused; after a swap through the Universal Router the bot settled it and skipped orders that were not ready
+- the owner claimed the MONTRA it bought and exactly 1% was booked for Elyora; others cannot claim or cancel it; claiming twice is refused
+- protocol fees went only to `FEE_TO`; a cancelled order returned its tokens with no fee
+- an order on the Montra ELYORA pool (Montra's own hook) was placed and cancelled
+- gas: place ~268k, settle ~189k, claim ~103k
+
 Latest simulation of the hook (MONTRA / HYPE pool created on the hook, liquidity through Uniswap's PositionManager, swaps through Uniswap's Universal Router):
 
 - launch fee 25% at the first block, 18.8% after 30 s, base fee 0.3% after the window
@@ -122,6 +143,11 @@ Latest simulation of the hook (MONTRA / HYPE pool created on the hook, liquidity
 - the order filled inside the swap; claim paid the owner and exactly 1% to Elyora; a second claim is refused
 - a cancelled order returned its tokens (1 wei short from rounding); unused HYPE sent with an order was refunded
 - swap gas with one order filled: about 349k
+
+## Deployment and review
+
+- [DEPLOY.md](DEPLOY.md): step-by-step deployment with Remix, including every constructor value.
+- [SECURITY-REVIEW.md](SECURITY-REVIEW.md): internal review, issues found and fixed, known limits. Not an audit.
 
 ## Trust rules
 

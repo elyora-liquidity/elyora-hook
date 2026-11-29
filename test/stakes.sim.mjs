@@ -18,11 +18,11 @@ const hex = v => '0x' + BigInt(v).toString(16), eth = ethers.parseEther, fmt = v
 // price: the Montra ELYORA pool (HYPE is currency0 there too)
 const sv = new ethers.Contract(ELYSIUM.STATE_VIEW, ['function getSlot0(bytes32) view returns (uint160,int24,uint24,uint24)'], P);
 const [sqrtP] = await sv.getSlot0('0x34aee1e951e6e564009de56b2685507dff7de289edb3d39808aa37f7c3193874');
-const fee = 10000, ts = 200, tl = -887200, tu = 887200;
+const fee = 10000, ts = 201, tl = -887214, tu = 887214; // the Elyora Pool 1% tier, full range
 const keyT = [NATIVE, E, fee, ts, NATIVE];
 const pm = new ethers.Interface(['function initialize((address,address,uint24,int24,address),uint160) returns (int24)']);
 const live = await P.call({ to: ELYSIUM.STATE_VIEW, data: sv.interface.encodeFunctionData('getSlot0', [ethers.keccak256(enc.encode(['address', 'address', 'uint24', 'int24', 'address'], keyT))]) });
-ok(BigInt(live.slice(0, 66)) === 0n, 'the plain ELYORA / HYPE 1% pool does not exist yet on chain (created in the simulation)');
+ok(BigInt(live.slice(0, 66)) === 0n, 'the ELYORA / HYPE Elyora Pool (1%, no hook) does not exist yet on chain (created in the simulation)');
 
 const [D, A, B, C, S, X, F, D1, D2] = Array.from({ length: 9 }, () => ethers.Wallet.createRandom().address);
 const vault = ethers.getCreateAddress({ from: D1, nonce: 0 }), vault2 = ethers.getCreateAddress({ from: D2, nonce: 0 }); // each deployer's first transaction

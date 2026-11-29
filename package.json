@@ -6,9 +6,10 @@
   "scripts": {
     "build": "node scripts/compile.js",
     "test": "node scripts/compile.js && node --test --test-timeout=900000 test/*.test.js",
-    "sim": "node scripts/compile.js && node test/hook.sim.mjs && node test/stakes.sim.mjs",
+    "sim": "node scripts/compile.js && node test/stakes.sim.mjs && node test/orders.sim.mjs && node test/hook.sim.mjs",
     "sim:hook": "node scripts/compile.js && node test/hook.sim.mjs",
-    "sim:stakes": "node scripts/compile.js && node test/stakes.sim.mjs"
+    "sim:stakes": "node scripts/compile.js && node test/stakes.sim.mjs",
+    "sim:orders": "node scripts/compile.js && node test/orders.sim.mjs"
   },
   "devDependencies": {
     "ethers": "6.13.4",
