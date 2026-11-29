@@ -26,8 +26,9 @@ ok(BigInt(live.slice(0, 66)) === 0n, 'the ELYORA / HYPE Elyora Pool (1%, no hook
 
 const [D, A, B, C, S, X, F, D1, D2] = Array.from({ length: 9 }, () => ethers.Wallet.createRandom().address);
 const vault = ethers.getCreateAddress({ from: D1, nonce: 0 }), vault2 = ethers.getCreateAddress({ from: D2, nonce: 0 }); // each deployer's first transaction
-const deploy = cap => A_.bytecode + enc.encode(['address', 'uint24', 'int24', 'int24', 'int24', 'uint160', 'uint160', 'uint256'],
-  [E, fee, ts, tl, tu, sqrtPriceAtTick(tl), sqrtPriceAtTick(tu), cap]).slice(2);
+const MONTRA_ELYORA = '0x34aee1e951e6e564009de56b2685507dff7de289edb3d39808aa37f7c3193874';
+const deploy = cap => A_.bytecode + enc.encode(['address', 'uint24', 'int24', 'int24', 'int24', 'uint160', 'uint160', 'uint256', 'bytes32'],
+  [E, fee, ts, tl, tu, sqrtPriceAtTick(tl), sqrtPriceAtTick(tu), cap, MONTRA_ELYORA]).slice(2);
 
 const NS = 0x52c63247e1f47db19d5ce0460030c497f067ca4cebf71ba98eeadabe20bace00n, w32 = v => ethers.toBeHex(v, 32);
 const balS = a => ethers.keccak256(enc.encode(['address', 'uint256'], [a, NS]));
@@ -58,10 +59,10 @@ const named = [];
 const N = (name, c) => { named.push(name); return c; };
 const blocks = [
   { blockOverrides: { time: hex(T) }, stateOverrides: overrides, calls: [
-    N('init', call(D, ELYSIUM.POOL_MANAGER, pm.encodeFunctionData('initialize', [keyT, sqrtP]))),
     N('deploy', { from: D1, data: deploy(ethers.MaxUint256), gas: hex(15_000_000) }),
     N('hypeOnlyEmpty', v('depositHype', [0], B, eth('1'))),                 // pool has no liquidity yet: refused
-    N('aBoth', v('depositBoth', [eth('50000000'), 0], A, eth('20'))),
+    N('aBoth', v('depositBoth', [eth('50000000'), 0], A, eth('20'))),       // creates the pool at the Montra price, then deposits
+    N('newPrice', call(D, ELYSIUM.STATE_VIEW, sv.interface.encodeFunctionData('getSlot0', [ethers.keccak256(enc.encode(['address', 'address', 'uint24', 'int24', 'address'], keyT))]))),
     N('aTok', tokBal(A)),
     N('bHype', v('depositHype', [0], B, eth('5'))),
     N('cTok', v('depositToken', [eth('10000000'), 0], C)),
@@ -112,10 +113,10 @@ const dec = (fn, n) => V.decodeFunctionResult(fn, R(n).returnData);
 // native HYPE moved to an address inside a call (from the simulator's transfer logs)
 const hypeTo = (n, who) => (R(n).logs || []).filter(l => l.address.toLowerCase() === '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' && ('0x' + l.topics[2].slice(26)).toLowerCase() === who.toLowerCase()).reduce((s, l) => s + BigInt(l.data), 0n);
 
-ok(st('init'), 'plain ELYORA / HYPE pool created at the Montra price');
 ok(st('deploy') && R('deploy').returnData.length > 1000, 'vault deployed' + err('deploy'));
 ok(!st('hypeOnlyEmpty'), 'one-coin deposit is refused while the pool has no liquidity');
-ok(st('aBoth'), `A deposited both coins` + err('aBoth'));
+ok(st('aBoth'), `first deposit (both coins) went through` + err('aBoth'));
+ok(BigInt(R('newPrice').returnData.slice(0, 66)) === sqrtP, 'the vault created the pool in the same transaction, at exactly the Montra pool\'s live price');
 ok(BigInt(R('aTok').returnData) > tokStart - eth('50000000'), `A got unused ELYORA back (holds ${fmt(BigInt(R('aTok').returnData))})`);
 ok(st('bHype'), 'B deposited HYPE only' + err('bHype'));
 ok(st('cTok'), 'C deposited ELYORA only' + err('cTok'));

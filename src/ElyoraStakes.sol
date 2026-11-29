@@ -39,6 +39,8 @@ contract ElyoraStakes {
     uint160 public immutable sqrtLower; // sqrt price at tickLower, Q64.96
     uint160 public immutable sqrtUpper; // sqrt price at tickUpper, Q64.96
     bytes32 public immutable poolId;
+    /// @notice The pool whose live price is used to create this vault's pool (the Montra ELYORA pool). Same currencies.
+    bytes32 public immutable priceSourcePoolId;
 
     // ---------------- positions ----------------
     uint256 public totalLiquidity;
@@ -76,6 +78,7 @@ contract ElyoraStakes {
     event RewardAdded(address indexed from, uint256 amount, uint256 rewardRate, uint256 periodFinish);
     event FeeLowered(uint256 feeBps);
     event CapRaised(uint256 cap);
+    event PoolCreated(bytes32 indexed poolId, uint160 sqrtPriceX96);
 
     error Reentrancy();
     error NotPoolManager();
@@ -97,7 +100,7 @@ contract ElyoraStakes {
     }
 
     constructor(address token_, uint24 fee_, int24 tickSpacing_, int24 tickLower_, int24 tickUpper_,
-        uint160 sqrtLower_, uint160 sqrtUpper_, uint256 cap_)
+        uint160 sqrtLower_, uint160 sqrtUpper_, uint256 cap_, bytes32 priceSourcePoolId_)
     {
         require(token_ != address(0) && tickLower_ < tickUpper_ && sqrtLower_ < sqrtUpper_, "config");
         token = token_;
@@ -109,6 +112,7 @@ contract ElyoraStakes {
         sqrtUpper = sqrtUpper_;
         cap = cap_;
         poolId = _key().toId();
+        priceSourcePoolId = priceSourcePoolId_;
     }
 
     receive() external payable {} // HYPE from the PoolManager (takes) only; rewards go through addRewards
@@ -132,8 +136,11 @@ contract ElyoraStakes {
     }
 
     /// @notice Deposit both: send HYPE as value and approve the token. What the range does not need is refunded.
+    /// @dev If the pool does not exist yet, it is created first at the live price of the price-source pool, in this
+    ///      same transaction, so the first deposit goes in at the market price.
     function depositBoth(uint256 tokenAmount, uint256 minLiquidity) external payable nonReentrant returns (uint256 liquidity) {
         if (msg.value == 0 || tokenAmount == 0) revert ZeroAmount();
+        if (_sqrtPrice() == 0) _createPoolAtMarket();
         _pull(msg.sender, tokenAmount);
         liquidity = abi.decode(POOL_MANAGER.unlock(abi.encode(uint8(3), msg.sender, msg.value, tokenAmount, minLiquidity)), (uint256));
     }
@@ -407,7 +414,18 @@ contract ElyoraStakes {
     }
 
     function _sqrtPrice() internal view returns (uint160) {
-        return uint160(uint256(POOL_MANAGER.extsload(keccak256(abi.encode(poolId, V4Constants.POOLS_SLOT)))));
+        return _sqrtPriceOf(poolId);
+    }
+
+    function _sqrtPriceOf(bytes32 id) internal view returns (uint160) {
+        return uint160(uint256(POOL_MANAGER.extsload(keccak256(abi.encode(id, V4Constants.POOLS_SLOT)))));
+    }
+
+    function _createPoolAtMarket() internal {
+        uint160 market = _sqrtPriceOf(priceSourcePoolId);
+        if (market == 0) revert NoPoolLiquidity();
+        POOL_MANAGER.initialize(_key(), market);
+        emit PoolCreated(poolId, market);
     }
 
     function _poolLiquidity() internal view returns (uint128) {

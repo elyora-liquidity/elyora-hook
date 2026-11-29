@@ -47,7 +47,7 @@ There is no owner, admin, pause, upgrade or rescue function. `FEE_TO` (`0x710E3b
 **Protections**
 - Every deposit and withdrawal takes a minimum from the caller (`minLiquidity`, `min0`, `min1`), so a moved price cannot fill it badly.
 - Fees already earned in the pool are collected and booked before any position changes, so a new deposit never takes fees earned before it.
-- One-coin deposits are refused while the pool has no liquidity. A one-coin withdrawal never swaps into an empty pool; it pays both coins instead.
+- The vault creates its own pool on the first two-coin deposit, at the Montra ELYORA pool's live price, in the same transaction. One-coin deposits are refused until then. A one-coin withdrawal never swaps into an empty pool; it pays both coins instead.
 - Beta cap on total liquidity until the audit.
 
 **Risk.** It is a liquidity position: the mix of ELYORA and HYPE changes with the price (impermanent loss).

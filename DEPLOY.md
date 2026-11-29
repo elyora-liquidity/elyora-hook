@@ -22,7 +22,7 @@ Turn on **Use a configuration file** in the Solidity Compiler tab and put this i
 
 Paste the files from [`flat/`](flat) and compile. In the **CONTRACT** list pick the Elyora contract, not the helper libraries.
 
-Check: the `ElyoraStakes` bytecode must start with `61018034620002a657601f62002fc4`. If it starts with `6101806040526101906003`, viaIR is off.
+Check: the `ElyoraStakes` bytecode must start with `6101a034620002cc57601f620031bb`. If it starts with `6101806040526101906003`, viaIR is off.
 
 Deploy tab: **Environment: Injected Provider - MetaMask**, MetaMask on Elysium.
 
@@ -30,27 +30,7 @@ Deploy tab: **Environment: Injected Provider - MetaMask**, MetaMask on Elysium.
 
 File `flat/ElyoraOrders.flat.sol`, contract `ElyoraOrders`. **No constructor arguments.** Click Deploy.
 
-## 2. The ELYORA / HYPE Elyora Pool (1%, no hook)
-
-ElyoraStakes needs this pool to exist. Pool id: `0x81d060e57432f0c48d3bb01b9731063e827d5c3507d55384634d373992b76f5f`.
-
-Create it **right before the first deposit**, at the current market price (ask for a fresh `sqrtPriceX96`, the price moves).
-
-In Remix, create `PoolManagerInit.sol`:
-
-```solidity
-// SPDX-License-Identifier: MIT
-pragma solidity 0.8.24;
-struct PoolKey { address currency0; address currency1; uint24 fee; int24 tickSpacing; address hooks; }
-interface IPoolManagerInit { function initialize(PoolKey memory key, uint160 sqrtPriceX96) external returns (int24 tick); }
-```
-
-Compile it, pick `IPoolManagerInit`, and use **At Address** with the PoolManager `0xE2e105d3F7209A9DA11f83cCf3E7398a753823F1`. Call `initialize` with:
-
-- `key`: `["0x0000000000000000000000000000000000000000","0x335D0E915af9d11489b8502FE980aCd5660C7796",10000,201,"0x0000000000000000000000000000000000000000"]`
-- `sqrtPriceX96`: the fresh value
-
-## 3. ElyoraStakes
+## 2. ElyoraStakes
 
 File `flat/ElyoraStakes.flat.sol`, contract `ElyoraStakes`. Constructor arguments:
 
@@ -64,18 +44,21 @@ File `flat/ElyoraStakes.flat.sol`, contract `ElyoraStakes`. Constructor argument
 | `sqrtLower_` | `4307602066` | sqrt price at -887214 |
 | `sqrtUpper_` | `1457214858774312118221083974347826403924209713314` | sqrt price at 887214 |
 | `cap_` | `268633731859982720754620` | beta cap, about 200 HYPE of total deposits at the price when this was written |
+| `priceSourcePoolId_` | `0x34aee1e951e6e564009de56b2685507dff7de289edb3d39808aa37f7c3193874` | the Montra ELYORA pool; its live price is used to create the vault's pool |
 
 `FEE_TO` can raise the cap later with `raiseCap` (never lower it).
 
-## 4. First deposit
+## 3. First deposit (creates the pool)
 
-One-coin deposits are refused while the pool is empty, so the first deposit uses `depositBoth(tokenAmount, minLiquidity)` with HYPE as value. Anyone can make it.
+The ELYORA / HYPE Elyora Pool (1%, no hook, pool id `0x81d060e57432f0c48d3bb01b9731063e827d5c3507d55384634d373992b76f5f`) does not need to be created by hand. The first `depositBoth(tokenAmount, minLiquidity)`, with HYPE as value, creates it at the Montra pool's live price and deposits in the same transaction, so there is no gap for anyone to trade against a stale price.
 
-## 5. Verify on the explorer
+Approve the vault for the ELYORA amount first. One-coin deposits are refused until this first deposit is in. Anyone can make it.
+
+## 4. Verify on the explorer
 
 Verify each contract with the same flattened file and settings: Solidity `v0.8.24`, optimization **yes**, runs **200**, EVM **shanghai**, **viaIR on**. For ElyoraStakes, paste the ABI-encoded constructor arguments (Remix shows them in the deploy transaction input after the bytecode).
 
-## 6. List the addresses
+## 5. List the addresses
 
 Add the addresses to the README under *Deployed addresses* and to elyora.io/docs, then announce them from @ElyoraLP. Until then nobody should send funds to any address claiming to be these contracts.
 

@@ -36,7 +36,7 @@ No contract has an owner, admin, pause, upgrade or rescue function.
 
 - **No pause.** By design nobody can freeze or move funds. If a bug is found, users withdraw themselves; there is no emergency switch.
 - **Sandwiching.** One-coin deposits and withdrawals swap inside the pool. Every call takes a minimum (`minLiquidity`, `min0`, `min1`), and the app must set it from a fresh quote with slippage. Calls with a minimum of 0 are exposed.
-- **Price of a new pool.** The ELYORA / HYPE Elyora Pool must be created at the market price right before the first deposit; a wrong starting price is arbitraged at the first depositor's expense.
+- **Price of the new pool.** ElyoraStakes creates its pool during the first `depositBoth`, at the live price of the Montra ELYORA pool, in the same transaction. Someone who moved the Montra price inside the same block could start the pool at a wrong price at the first depositor's expense; that costs them the Montra pool's fees on both legs. The first deposit should be small.
 - **Impermanent loss.** ElyoraStakes is a full-range liquidity position.
 - **Rewards depend on usage.** HYPE rewards come from top-ups; trading fees from volume. There is no fixed rate.
 - **Settlement of limit orders.** An order in ElyoraOrders is protected only once someone calls `settle` after the price crosses it. Until then it can partly undo itself if the price returns. The Elyora bot settles orders; anyone else can too.
