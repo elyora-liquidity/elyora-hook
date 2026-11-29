@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.24;
 
-import {PoolKey, SwapParams, ModifyLiquidityParams, BalanceDelta, Delta, IPoolManager, IERC20Min, PoolIdLib,
+import {PoolKey, SwapParams, ModifyLiquidityParams, BalanceDelta, BalanceDeltaLibrary, IPoolManager, IERC20Min, PoolIdLib,
     V4Constants, FullMath} from "./v4/V4.sol";
 
 /// @title Elyora Stakes
@@ -18,7 +18,7 @@ import {PoolKey, SwapParams, ModifyLiquidityParams, BalanceDelta, Delta, IPoolMa
 ///         - FEE_TO can raise the beta deposit cap, never lower it. Neither power touches deposits or rewards.
 ///         - Every deposit and withdrawal takes a minimum from the caller, so a moved price cannot fill it badly.
 contract ElyoraStakes {
-    using Delta for BalanceDelta;
+    using BalanceDeltaLibrary for BalanceDelta;
     using PoolIdLib for PoolKey;
 
     // ---------------- constants ----------------

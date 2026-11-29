@@ -3,6 +3,7 @@ pragma solidity 0.8.24;
 
 // ElyoraFarm, single file for Remix. Source: https://github.com/elyora-liquidity/elyora-hook (src/ElyoraFarm.sol)
 // Compiler: solc 0.8.24, optimizer on (200 runs), viaIR: true, EVM version: shanghai.
+// In Remix, pick "ElyoraFarm" in the CONTRACT list.
 // NOT DEPLOYED. Not audited yet.
 
 interface IERC20 {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.24;
 
-import {PoolKey, SwapParams, ModifyLiquidityParams, BalanceDelta, Delta, IPoolManager, IERC20Min, PoolIdLib, V4Constants}
+import {PoolKey, SwapParams, ModifyLiquidityParams, BalanceDelta, BalanceDeltaLibrary, IPoolManager, IERC20Min, PoolIdLib, V4Constants}
     from "./v4/V4.sol";
 
 /// @title Elyora hook
@@ -16,7 +16,7 @@ import {PoolKey, SwapParams, ModifyLiquidityParams, BalanceDelta, Delta, IPoolMa
 ///         through createPool), beforeSwap, afterSwap: the hook address must end in the bits 0x20C0 (mined CREATE2 salt).
 ///         No owner, no upgrade, no pause. Fee limits are constants.
 contract ElyoraHook {
-    using Delta for BalanceDelta;
+    using BalanceDeltaLibrary for BalanceDelta;
     using PoolIdLib for PoolKey;
 
     // ---------------- constants ----------------

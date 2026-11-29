@@ -4,6 +4,7 @@ pragma solidity 0.8.24;
 // ElyoraHook, flattened into one file for Remix and explorer verification.
 // Source: https://github.com/elyora-liquidity/elyora-hook (src/v4/V4.sol + src/ElyoraHook.sol)
 // Compiler: solc 0.8.24, optimizer on (200 runs), viaIR: true, EVM version: shanghai.
+// In Remix, pick "ElyoraHook" in the CONTRACT list (the other entries are small helper libraries).
 // NOT DEPLOYED. Not audited yet.
 
 // The small part of Uniswap v4-core that the Elyora hook uses, written out so the repository builds with plain solc.
@@ -33,7 +34,7 @@ struct ModifyLiquidityParams {
 /// @dev v4 packs two int128 amounts into one int256: amount0 in the upper 128 bits, amount1 in the lower.
 type BalanceDelta is int256;
 
-library Delta {
+library BalanceDeltaLibrary {
     function amount0(BalanceDelta d) internal pure returns (int128 a) {
         assembly ("memory-safe") { a := sar(128, d) }
     }
@@ -135,7 +136,7 @@ library FullMath {
 ///         through createPool), beforeSwap, afterSwap: the hook address must end in the bits 0x20C0 (mined CREATE2 salt).
 ///         No owner, no upgrade, no pause. Fee limits are constants.
 contract ElyoraHook {
-    using Delta for BalanceDelta;
+    using BalanceDeltaLibrary for BalanceDelta;
     using PoolIdLib for PoolKey;
 
     // ---------------- constants ----------------

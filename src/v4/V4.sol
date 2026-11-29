@@ -28,7 +28,7 @@ struct ModifyLiquidityParams {
 /// @dev v4 packs two int128 amounts into one int256: amount0 in the upper 128 bits, amount1 in the lower.
 type BalanceDelta is int256;
 
-library Delta {
+library BalanceDeltaLibrary {
     function amount0(BalanceDelta d) internal pure returns (int128 a) {
         assembly ("memory-safe") { a := sar(128, d) }
     }
