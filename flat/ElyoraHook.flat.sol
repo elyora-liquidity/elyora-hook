@@ -4,7 +4,7 @@ pragma solidity 0.8.24;
 // ElyoraHook, flattened into one file for Remix and explorer verification.
 // Source: https://github.com/elyora-liquidity/elyora-hook (src/v4/V4.sol + src/ElyoraHook.sol)
 // Compiler: solc 0.8.24, optimizer on (200 runs), viaIR: true, EVM version: shanghai.
-// NOT DEPLOYED. Waiting for an independent audit.
+// NOT DEPLOYED. Not audited yet.
 
 // The small part of Uniswap v4-core that the Elyora hook uses, written out so the repository builds with plain solc.
 // Layouts and selectors match v4-core (https://github.com/Uniswap/v4-core).
@@ -48,6 +48,9 @@ interface IPoolManager {
     function modifyLiquidity(PoolKey memory key, ModifyLiquidityParams memory params, bytes calldata hookData)
         external
         returns (BalanceDelta callerDelta, BalanceDelta feesAccrued);
+    function swap(PoolKey memory key, SwapParams memory params, bytes calldata hookData)
+        external
+        returns (BalanceDelta swapDelta);
     function sync(address currency) external;
     function settle() external payable returns (uint256 paid);
     function take(address currency, address to, uint256 amount) external;
@@ -74,6 +77,49 @@ library V4Constants {
     // TickMath
     int24 internal constant MIN_TICK = -887272;
     int24 internal constant MAX_TICK = 887272;
+    uint160 internal constant MIN_SQRT_PRICE = 4295128739;
+    uint160 internal constant MAX_SQRT_PRICE = 1461446703485210103287273052203988822378723970342;
+}
+
+/// @dev Full-precision a * b / c (512-bit intermediate), rounding down. Standard algorithm (Remco Bloemen, MIT).
+library FullMath {
+    function mulDiv(uint256 a, uint256 b, uint256 denominator) internal pure returns (uint256 result) {
+        unchecked {
+            uint256 prod0;
+            uint256 prod1;
+            assembly ("memory-safe") {
+                let mm := mulmod(a, b, not(0))
+                prod0 := mul(a, b)
+                prod1 := sub(sub(mm, prod0), lt(mm, prod0))
+            }
+            require(denominator > prod1, "mulDiv");
+            if (prod1 == 0) {
+                assembly ("memory-safe") { result := div(prod0, denominator) }
+                return result;
+            }
+            uint256 remainder;
+            assembly ("memory-safe") {
+                remainder := mulmod(a, b, denominator)
+                prod1 := sub(prod1, gt(remainder, prod0))
+                prod0 := sub(prod0, remainder)
+            }
+            uint256 twos = denominator & (0 - denominator);
+            assembly ("memory-safe") {
+                denominator := div(denominator, twos)
+                prod0 := div(prod0, twos)
+                twos := add(div(sub(0, twos), twos), 1)
+            }
+            prod0 |= prod1 * twos;
+            uint256 inv = (3 * denominator) ^ 2;
+            inv *= 2 - denominator * inv;
+            inv *= 2 - denominator * inv;
+            inv *= 2 - denominator * inv;
+            inv *= 2 - denominator * inv;
+            inv *= 2 - denominator * inv;
+            inv *= 2 - denominator * inv;
+            result = prod0 * inv;
+        }
+    }
 }
 
 

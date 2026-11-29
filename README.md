@@ -10,21 +10,47 @@ Everything Elyora runs today (swap, liquidity shapes, limit orders closed from P
 
 | Contract | What it does | Status |
 |---|---|---|
-| `ElyoraFarm` | Stake a token, earn HYPE streamed over 7 days. Used to pay HYPE rewards to Elyora Stakes | Written, tested on a local chain |
+| `ElyoraFarm` | Stake any token, earn HYPE streamed over 7 days (a standalone reward contract) | Written, tested on a local chain |
 | `ElyoraHook` | Uniswap v4 hook: market-following fees, launch protection, limit orders that close themselves | Written, tested by simulation against the live Elysium PoolManager |
-| Elyora Stakes vault | Deposit HYPE or ELYORA, the vault holds a wide position in the ELYORA / HYPE Elyora Pool, trading fees compound, HYPE rewards on top | Being written |
+| `ElyoraStakes` | Deposit HYPE, ELYORA or both. The vault holds one wide position in the plain ELYORA / HYPE Elyora Pool. Earn its trading fees plus HYPE rewards | Written, tested by simulation against the live Elysium PoolManager |
 | Order manager | Limit orders on any pool (including Montra pools), settled automatically when the price crosses | Planned |
 
-## Elyora Stakes (being written)
+## ElyoraStakes
 
-- **Deposit one coin.** HYPE or ELYORA. The vault swaps the right part and adds both sides as a wide position in the ELYORA / HYPE Elyora Pool. No LP tokens to handle.
-- **Where rewards come from.**
-  1. Trading fees from that pool. Every swap through it, including arbitrage against the Montra pool, pays the pool fee to the vault.
-  2. HYPE top-ups from Elyora: part of the ELYORA creator fees from Montra and part of Elyora's own revenue (such as the 1% fee on filled limit orders). Paid through `ElyoraFarm`, streamed over 7 days.
-  Nothing is minted to pay rewards. There is no fixed or promised rate: rewards follow real volume and real top-ups.
-- **Fee.** Elyora keeps 4% of the trading fees the vault collects, hard-capped in the contract: it can be lowered, never raised. Nothing is taken from deposits, withdrawals or HYPE top-ups.
-- **No lock-up.** Withdraw any time, as both coins or as one.
-- **Risk.** It is a liquidity position, so its mix of ELYORA and HYPE changes with the price (impermanent loss).
+One vault for ELYORA. Deposit **HYPE, ELYORA or both**. The vault holds a single wide (full-range) Uniswap v4 position in the plain ELYORA / HYPE Elyora Pool for everyone, and your share is the liquidity you added.
+
+**What you earn**
+1. **Trading fees** on your share, in HYPE and ELYORA. Every swap through the pool pays the pool fee, including arbitrage against the Montra pool.
+2. **HYPE rewards.** Anyone can add HYPE with `addRewards()`. Elyora sends part of the ELYORA creator fees from Montra and part of its own revenue. Each top-up is streamed over 7 days.
+
+Nothing is minted to pay rewards. There is no fixed or promised rate.
+
+**Who can touch what** (enforced by the code)
+
+| Balance | Who can move it |
+|---|---|
+| Your position | Only you, with `withdraw` |
+| Your fees and rewards | Only you, with `claim` (also paid out on `withdraw`) |
+| Protocol fees | `claimProtocolFees()` can be called by anyone, and always sends to `FEE_TO` |
+
+There is no owner, admin, pause, upgrade or rescue function. `FEE_TO` (`0x710E3b690eBc703A166e4754783C49937F4F4121`, the ELYORA creator wallet) has exactly two extra powers, and neither touches deposits or rewards:
+- `lowerFee`: lower the protocol fee. It starts at 4% of trading fees and can never go above that.
+- `raiseCap`: raise the beta cap on total deposits. It can never be lowered.
+
+**Fees**
+| Action | Fee |
+|---|---|
+| Deposit, withdraw, claim | 0 |
+| Trading fees the vault collects | 4% to `FEE_TO` (can only go down) |
+| HYPE rewards | 0 |
+
+**Protections**
+- Every deposit and withdrawal takes a minimum from the caller (`minLiquidity`, `min0`, `min1`), so a moved price cannot fill it badly.
+- Fees already earned in the pool are collected and booked before any position changes, so a new deposit never takes fees earned before it.
+- One-coin deposits are refused while the pool has no liquidity. A one-coin withdrawal never swaps into an empty pool; it pays both coins instead.
+- Beta cap on total liquidity until the audit.
+
+**Risk.** It is a liquidity position: the mix of ELYORA and HYPE changes with the price (impermanent loss).
 
 ## ElyoraFarm
 
@@ -65,7 +91,7 @@ Permissions: `beforeInitialize`, `beforeSwap`, `afterSwap`. The deployed address
 
 Single-file versions for [Remix](https://remix.ethereum.org) and explorer verification are in [`flat/`](flat). They compile to the same bytecode as `src/`.
 
-1. Open Remix, create a file and paste [`flat/ElyoraHook.flat.sol`](flat/ElyoraHook.flat.sol) or [`flat/ElyoraFarm.flat.sol`](flat/ElyoraFarm.flat.sol).
+1. Open Remix, create a file and paste [`flat/ElyoraStakes.flat.sol`](flat/ElyoraStakes.flat.sol), [`flat/ElyoraHook.flat.sol`](flat/ElyoraHook.flat.sol) or [`flat/ElyoraFarm.flat.sol`](flat/ElyoraFarm.flat.sol).
 2. Solidity compiler tab: version `0.8.24`, Advanced configurations: optimization on, 200 runs, EVM version `shanghai`, and tick **Use configuration file** or set `"viaIR": true`.
 3. Compile.
 
@@ -76,8 +102,18 @@ These contracts are not audited. Do not deploy them to mainnet with real funds. 
 ```
 npm install
 npm test        # ElyoraFarm on a local chain (ganache)
-npm run sim     # ElyoraHook against the live Elysium PoolManager with eth_simulateV1 (nothing is sent)
+npm run sim     # ElyoraHook and ElyoraStakes against the live Elysium PoolManager with eth_simulateV1 (nothing is sent)
 ```
+
+Latest simulation of ElyoraStakes (plain ELYORA / HYPE pool created in the simulation at the Montra price, vault deployed, swaps through Uniswap's Universal Router):
+
+- deposits with both coins, HYPE only and ELYORA only; unused amounts refunded; a deposit below the caller's minimum is refused
+- after a week of trades and 7 HYPE of rewards: claim paid fees in both coins plus rewards; one-coin withdrawal to HYPE worked
+- someone without a position cannot withdraw; only `FEE_TO` can lower the fee or raise the cap; the fee cannot be raised
+- protocol fees went only to `FEE_TO`, even when someone else triggered the claim
+- the last staker out asked for one coin: no swap into the empty pool, both coins returned, nothing stuck
+- after everyone left, no meaningful tokens remained in the vault; the beta cap refused an oversized deposit until raised
+- gas: deposit both ~375k, HYPE only ~287k, claim ~344k, withdraw to HYPE ~299k
 
 Latest simulation of the hook (MONTRA / HYPE pool created on the hook, liquidity through Uniswap's PositionManager, swaps through Uniswap's Universal Router):
 

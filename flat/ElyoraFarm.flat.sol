@@ -3,7 +3,7 @@ pragma solidity 0.8.24;
 
 // ElyoraFarm, single file for Remix. Source: https://github.com/elyora-liquidity/elyora-hook (src/ElyoraFarm.sol)
 // Compiler: solc 0.8.24, optimizer on (200 runs), viaIR: true, EVM version: shanghai.
-// NOT DEPLOYED. Waiting for an independent audit.
+// NOT DEPLOYED. Not audited yet.
 
 interface IERC20 {
     function balanceOf(address) external view returns (uint256);
