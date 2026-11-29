@@ -61,6 +61,16 @@ All limits are constants in the code.
 
 Permissions: `beforeInitialize`, `beforeSwap`, `afterSwap`. The deployed address must end in the bits `0x20C0` (found with a CREATE2 salt).
 
+## Read and compile in Remix
+
+Single-file versions for [Remix](https://remix.ethereum.org) and explorer verification are in [`flat/`](flat). They compile to the same bytecode as `src/`.
+
+1. Open Remix, create a file and paste [`flat/ElyoraHook.flat.sol`](flat/ElyoraHook.flat.sol) or [`flat/ElyoraFarm.flat.sol`](flat/ElyoraFarm.flat.sol).
+2. Solidity compiler tab: version `0.8.24`, Advanced configurations: optimization on, 200 runs, EVM version `shanghai`, and tick **Use configuration file** or set `"viaIR": true`.
+3. Compile.
+
+These contracts are not audited. Do not deploy them to mainnet with real funds. The hook also needs a CREATE2 deployment to an address ending in `0x20C0`, which a plain Remix deploy does not do.
+
 ## Tests
 
 ```
