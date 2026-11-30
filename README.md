@@ -148,6 +148,8 @@ Latest simulation of the hook (MONTRA / HYPE pool created on the hook, liquidity
 
 - [DEPLOY.md](DEPLOY.md): step-by-step deployment with Remix, including every constructor value.
 - [SECURITY-REVIEW.md](SECURITY-REVIEW.md): internal review, issues found and fixed, known limits. Not an audit.
+- [AUDIT-SCOPE.md](AUDIT-SCOPE.md): what we ask outside reviewers to look at.
+- [SECURITY.md](SECURITY.md): how to report a vulnerability privately.
 
 ## Trust rules
 

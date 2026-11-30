@@ -1,6 +1,6 @@
 # Internal security review
 
-**This is not an audit.** It is the review done by the team that wrote the code, published so anyone can check it. An independent audit is still planned, and its report will be added to this repository.
+**This is not an audit.** It is the review done by the team that wrote the code, published so anyone can check it. An independent audit has been requested, and its report will be added to this repository.
 
 Scope: `ElyoraStakes`, `ElyoraOrders`, `ElyoraHook`, `ElyoraFarm`, `src/v4/V4.sol` at the commit that adds this file.
 
@@ -44,11 +44,39 @@ No contract has an owner, admin, pause, upgrade or rescue function.
 - **Rounding.** Uniswap rounds deposits up and withdrawals down by a few wei. Fee accounting rounds down, so small dust can remain in the contracts.
 - **Tokens.** Built for standard ERC-20 tokens such as ELYORA and MONTRA. Fee-on-transfer or rebasing tokens are not supported.
 - **`FEE_TO` is a single wallet.** If its key were lost or stolen, only unclaimed protocol fees and the two powers above (lower the fee, raise the cap) would be affected, never deposits.
-- **ElyoraHook gas.** `afterSwap` checks every range a swap crosses; a very large price move costs more gas for that swap.
+- **ElyoraHook gas (open, must be fixed before deployment).** `afterSwap` walks every range a swap crosses, one tick spacing at a time, with no upper bound. A swap that moves the price across many ranges can run out of gas, which would block large swaps in that pool. ElyoraHook is not deployed; it will be changed to visit only ranges that hold orders before it is.
+- **Tokens that return nothing from `transfer`.** ElyoraOrders expects `transfer` to return `true`. An order that buys a token which returns nothing (old USDT style) could be placed but never claimed or cancelled, because paying it out reverts. The website checks the bought token before placing an order and refuses such tokens; a direct contract call is not protected.
+- **Keeper griefing.** Anyone can place an order on a pool whose token or hook makes `settle` revert or burn gas. The contract is unaffected, but a keeper that settles in one batch would stall. The Elyora keeper dry-runs every batch, retries one order at a time when a batch fails, gives up on an order after 3 failures (its owner can still settle or cancel), and refuses any settle that would cost more than 600k gas per order.
+
+## Second pass (30 November 2026)
+
+A second full read of all four contracts after deployment, looking for ways to take funds that are not the caller's. Nothing was found that lets anyone move another user's deposits, orders, rewards or the protocol fees. Points checked, among others:
+
+- ElyoraStakes: fees are collected before any position changes, so a new deposit never earns fees from before it; the reward stream pauses with nothing staked; every payout is rounded down; a user receiving HYPE mid-call can reach the PoolManager but no Elyora state that is still to be updated.
+- ElyoraOrders: each order is its own position (salt = id); a hook on the order's pool can only change the deltas of that order's own call, and any negative delta it creates makes the whole call revert; native HYPE for a new order only comes from that call's `msg.value`; `unlockCallback` only accepts the PoolManager, which only calls back the contract that unlocked it.
+- Both contract addresses have hook permission bits set by chance. A pool could be initialised with either as its hook, but every hook call would hit a function that does not exist and revert, so such a pool cannot be used for anything.
+
+Findings: the three items marked above under known limits (hook gas, non-standard tokens, keeper griefing).
+
+## Off-chain review
+
+The website and the keeper are part of what users trust, so they were reviewed too.
+
+**Website (elyora.io, static, served by Netlify)**
+- Every transaction is simulated against the chain before the wallet is asked to sign; a call that would revert is stopped with a readable reason.
+- Slippage minimums come from on-chain simulation or a fresh quote. Stake deposits refuse to send if the expected result cannot be read. One-coin withdrawals refuse to send if the swap cannot be quoted, instead of sending with a minimum that only covers half the position.
+- Approvals are for the exact amount (plus 1% for rounding), to the Elyora contract that spends them, never unlimited.
+- ethers.js is served from the site itself (pinned file, `assets/vendor/ethers-6.13.4.min.js`, sha256 `562de2cf…70c2`), not from a CDN.
+- No inline scripts or inline event handlers. Security headers on every page: a Content-Security-Policy that only allows scripts from the site and lists every host the site talks to, `frame-ancestors 'none'` and `X-Frame-Options: DENY` (no clickjacking), `nosniff`, a strict referrer policy, HSTS, and a Permissions-Policy that turns off camera, microphone, location and payments.
+- Limit orders refuse tokens Elyora Orders could not pay out (see above).
+
+**Bot and API (Railway)**
+- The keeper key only pays gas for `settleMany`, which can only move an order's liquidity into the same order. It holds a small amount of HYPE and nothing else. Telegram alerts read public chain data only.
+- The API only stores public notes (plays, raids, linked X handles). Writes need a wallet signature that is checked, with the signer's positions read from chain. Request bodies are capped at 8 KB, plays are limited per wallet per day, and every IP is limited to 600 requests and 30 writes a minute.
 
 ## Beta
 
 - Deployed on Elysium as a beta: ElyoraStakes `0xd3F3d7423215F05DCC9880Ea639443337A33a696`, ElyoraOrders `0xFF9EfB93355364697D14Bdd9Fe89d09C2e5509Fd`, both verified.
 - Beta cap on ElyoraStakes (about 200 HYPE of total deposits at deployment).
 - Independent audit before the cap is raised substantially.
-- Bug reports: contact @ElyoraLP on X.
+- Bug reports: see [SECURITY.md](SECURITY.md).
