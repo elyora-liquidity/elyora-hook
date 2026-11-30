@@ -1,6 +1,14 @@
 # Deploying with Remix
 
-> Done on Elysium: ElyoraOrders at `0xFF9EfB93355364697D14Bdd9Fe89d09C2e5509Fd`, ElyoraStakes at `0xd3F3d7423215F05DCC9880Ea639443337A33a696`, both verified. See the README for details. This guide stays as the record of how they were deployed.
+> Done on Elysium: ElyoraOrders at `0xFF9EfB93355364697D14Bdd9Fe89d09C2e5509Fd`, ElyoraStakes v1 at `0xd3F3d7423215F05DCC9880Ea639443337A33a696`, both verified. See the README for details. This guide stays as the record of how they were deployed.
+
+## ElyoraStakes v2 (the fix for GHSA-h542-v2v4-r3fj)
+
+Same steps and the **same constructor arguments** as v1 (section 2 below), with `flat/ElyoraStakes.flat.sol` as it is now. Check that the bytecode starts with `6101a034620002cc57601f620031c5` (v1 started with `...31bb`).
+
+v2 joins the pool v1 already uses (ELYORA / HYPE, 1%, tick spacing 201), so no pool is created and one-coin deposits work from the first stake once there is liquidity. Both vaults are separate positions in that pool and share its trading fees by liquidity.
+
+Moving over: stakers withdraw from v1 (their fees and rewards are paid out with the withdrawal) and stake in v2. Nobody can move funds for them, and v1 keeps working for withdrawals and claims forever. HYPE rewards should only be added to v2 from then on.
 
 Network: **Elysium**, chain id 99901. All three contracts have no owner, so the deploying wallet gets no powers. The only special address is `FEE_TO` (`0x710E3b690eBc703A166e4754783C49937F4F4121`), written into the code.
 

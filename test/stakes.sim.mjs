@@ -18,11 +18,12 @@ const hex = v => '0x' + BigInt(v).toString(16), eth = ethers.parseEther, fmt = v
 // price: the Montra ELYORA pool (HYPE is currency0 there too)
 const sv = new ethers.Contract(ELYSIUM.STATE_VIEW, ['function getSlot0(bytes32) view returns (uint160,int24,uint24,uint24)'], P);
 const [sqrtP] = await sv.getSlot0('0x34aee1e951e6e564009de56b2685507dff7de289edb3d39808aa37f7c3193874');
-const fee = 10000, ts = 201, tl = -887214, tu = 887214; // the Elyora Pool 1% tier, full range
+// a fresh 1% pool that does not exist on chain (the live vault's pool uses tick spacing 201), full range
+const fee = 10000, ts = 199, tl = -887142, tu = 887142;
 const keyT = [NATIVE, E, fee, ts, NATIVE];
 const pm = new ethers.Interface(['function initialize((address,address,uint24,int24,address),uint160) returns (int24)']);
 const live = await P.call({ to: ELYSIUM.STATE_VIEW, data: sv.interface.encodeFunctionData('getSlot0', [ethers.keccak256(enc.encode(['address', 'address', 'uint24', 'int24', 'address'], keyT))]) });
-ok(BigInt(live.slice(0, 66)) === 0n, 'the ELYORA / HYPE Elyora Pool (1%, no hook) does not exist yet on chain (created in the simulation)');
+ok(BigInt(live.slice(0, 66)) === 0n, 'a fresh ELYORA / HYPE pool (1%, no hook) does not exist yet on chain (created in the simulation)');
 
 const [D, A, B, C, S, X, F, D1, D2] = Array.from({ length: 9 }, () => ethers.Wallet.createRandom().address);
 const vault = ethers.getCreateAddress({ from: D1, nonce: 0 }), vault2 = ethers.getCreateAddress({ from: D2, nonce: 0 }); // each deployer's first transaction
@@ -64,8 +65,11 @@ const blocks = [
     N('aBoth', v('depositBoth', [eth('50000000'), 0], A, eth('20'))),       // creates the pool at the Montra price, then deposits
     N('newPrice', call(D, ELYSIUM.STATE_VIEW, sv.interface.encodeFunctionData('getSlot0', [ethers.keccak256(enc.encode(['address', 'address', 'uint24', 'int24', 'address'], keyT))]))),
     N('aTok', tokBal(A)),
+    N('acc0a', v('accFee0', [], D)), N('po0a', v('protocolOwed0', [], D)),
     N('bHype', v('depositHype', [0], B, eth('5'))),
+    N('acc0b', v('accFee0', [], D)), N('po0b', v('protocolOwed0', [], D)), N('acc1a', v('accFee1', [], D)), N('po1a', v('protocolOwed1', [], D)),
     N('cTok', v('depositToken', [eth('10000000'), 0], C)),
+    N('acc1b', v('accFee1', [], D)), N('po1b', v('protocolOwed1', [], D)),
     N('slip', v('depositHype', [ethers.MaxUint256 / 2n], B, eth('1'))),     // minimum not met: refused
     N('buy', call(S, buy.to, buy.data, buy.value)),
     N('sell', call(S, sell.to, sell.data, sell.value)),
@@ -120,6 +124,11 @@ ok(BigInt(R('newPrice').returnData.slice(0, 66)) === sqrtP, 'the vault created t
 ok(BigInt(R('aTok').returnData) > tokStart - eth('50000000'), `A got unused ELYORA back (holds ${fmt(BigInt(R('aTok').returnData))})`);
 ok(st('bHype'), 'B deposited HYPE only' + err('bHype'));
 ok(st('cTok'), 'C deposited ELYORA only' + err('cTok'));
+// GHSA-h542-v2v4-r3fj (HEY Research Lab): the swap inside a one-coin deposit pays the pool fee to the vault's position.
+// That fee must be booked for the stakers and FEE_TO, not refunded to the depositor.
+const U = n => BigInt(R(n).returnData);
+ok(U('acc0b') > U('acc0a') && U('po0b') > U('po0a'), `HYPE-only deposit: its swap fee is booked for stakers and FEE_TO (protocol +${fmt(U('po0b') - U('po0a'))} HYPE)`);
+ok(U('acc1b') > U('acc1a') && U('po1b') > U('po1a'), `ELYORA-only deposit: its swap fee is booked for stakers and FEE_TO (protocol +${fmt(U('po1b') - U('po1a'))} ELYORA)`);
 ok(!st('slip'), 'a deposit below the caller\'s minimum is refused');
 ok(st('buy') && st('sell'), 'swaps through the pool with Uniswap\'s Universal Router' + err('buy') + err('sell'));
 ok(st('rewards'), '7 HYPE rewards added');
@@ -130,7 +139,8 @@ ok(!st('xLower') && !st('xCap'), 'only FEE_TO can lower the fee or raise the cap
 ok(st('aClaim'), 'A claimed' + err('aClaim'));
 const aGotHype = hypeTo('aClaim', A), aGotTok = BigInt(R('aTok2').returnData) - BigInt(R('aTok').returnData);
 ok(aGotHype > 0n && aGotTok > 0n, `claim paid A ${fmt(aGotHype)} HYPE and ${fmt(aGotTok)} ELYORA`);
-ok(st('bOut') && hypeTo('bOut', B) > eth('4.5'), `B withdrew everything as HYPE: ${fmt(hypeTo('bOut', B))} HYPE for 5 deposited` + err('bOut'));
+// the test's own trades sell about 7.6 HYPE worth of ELYORA into the pool, so B's position lost value to the price move (impermanent loss)
+ok(st('bOut') && hypeTo('bOut', B) > eth('3.5'), `B withdrew everything as HYPE: ${fmt(hypeTo('bOut', B))} HYPE for 5 deposited, after the test's net sell moved the price` + err('bOut'));
 ok(st('cOut'), 'C withdrew both coins' + err('cOut'));
 ok(!st('upFee'), 'the fee cannot be raised');
 ok(st('downFee') && dec('feeBps', 'feeNow')[0] === 300n, 'FEE_TO lowered the fee to 3%');

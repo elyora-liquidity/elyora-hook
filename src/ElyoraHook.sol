@@ -11,6 +11,8 @@ import {PoolKey, SwapParams, ModifyLiquidityParams, BalanceDelta, BalanceDeltaLi
 ///         2. Limit orders that close themselves: an order sits in one tick range; when a swap pushes the price all the
 ///            way through it, this hook takes the liquidity out in the same transaction, so the order cannot undo itself.
 ///            The owner claims the result any time. Elyora's fee is 1% of what the order bought, taken at claim.
+///            Trading fees a range earns while it is open are tracked per order, so each order gets the fees earned
+///            while it was in the range, no more and no less.
 /// @dev    The hook never changes swap amounts (no return-delta permissions), it only sets the LP fee. Any router that
 ///         supports Uniswap v4 dynamic-fee pools can trade through it. Permissions: beforeInitialize (to refuse pools not created
 ///         through createPool), beforeSwap, afterSwap: the hook address must end in the bits 0x20C0 (mined CREATE2 salt).
@@ -51,13 +53,27 @@ contract ElyoraHook {
         int24 tickLower;
         bool zeroForOne;      // true: the order sells currency0 for currency1
         uint128 liquidityTotal;
-        uint256 amount0;      // what the epoch holds after it filled (and fees from cancellations)
+        uint256 amount0;      // principal the epoch holds after it filled (trading fees are tracked separately)
         uint256 amount1;
+        uint256 feePerLiq0;   // trading fees earned per unit of liquidity, scaled by FEE_P
+        uint256 feePerLiq1;
+        uint256 feeHeld0;     // trading fees the hook holds for this epoch and has not paid out yet
+        uint256 feeHeld1;
         mapping(address => uint128) liquidity;
+        mapping(address => uint256) feeDebt0;
+        mapping(address => uint256) feeDebt1;
+        mapping(address => uint256) feeOwed0;
+        mapping(address => uint256) feeOwed1;
     }
+    uint256 private constant FEE_P = 1e36;
     uint256 public epochCount;
     mapping(uint256 => Epoch) internal epochs;
     mapping(bytes32 => uint256) public epochAt; // keccak(poolId, tickLower, zeroForOne) => open epoch
+    /// @dev Ranges that hold an open epoch, per pool and side, as a bitmap of compressed ticks (tickLower / tickSpacing),
+    ///      256 ranges per word, so afterSwap only visits ranges that hold orders.
+    mapping(bytes32 => mapping(bool => mapping(int16 => uint256))) internal orderBits;
+    /// @notice Smallest tick spacing a pool on this hook can use, which bounds the bitmap words a swap reads.
+    int24 public constant MIN_TICK_SPACING = 10;
 
     uint256 private locked; // 0 or 1 = free, 2 = inside a call
 
@@ -99,7 +115,7 @@ contract ElyoraHook {
 
     /// @notice Create an Elyora Pool on this hook. The base fee is one of 0.05%, 0.3%, 1%, 2% or 5%.
     function createPool(PoolKey calldata key, uint160 sqrtPriceX96, uint24 baseFee) external returns (int24 tick) {
-        if (key.hooks != address(this) || key.fee != V4Constants.DYNAMIC_FEE_FLAG) revert BadPool();
+        if (key.hooks != address(this) || key.fee != V4Constants.DYNAMIC_FEE_FLAG || key.tickSpacing < MIN_TICK_SPACING) revert BadPool();
         if (baseFee != 500 && baseFee != 3000 && baseFee != 10_000 && baseFee != 20_000 && baseFee != 50_000) revert BadFee();
         tick = POOL_MANAGER.initialize(key, sqrtPriceX96);
         // v4 does not call a hook's own callbacks when the hook is the caller, so the pool is recorded here
@@ -177,27 +193,45 @@ contract ElyoraHook {
         int24 upper;
         if (now_ < last) { lower = now_ + ts; upper = last; }
         else { lower = last; upper = now_ - ts; }
-        for (int24 t = lower; t <= upper; t += ts) {
-            uint256 e = epochAt[_slot(id, t, fillSide)];
-            if (e != 0) _fill(key, id, e, t, fillSide);
-        }
+        if (lower <= upper) _fillRanges(key, id, lower / ts, upper / ts, fillSide);
         p.tickLowerLast = now_;
         return (this.afterSwap.selector, 0);
     }
 
+    /// @dev Fill every open epoch on this side whose range lies in compressed ticks [cLo, cHi]: walk the bitmap word by
+    ///      word and visit only the set bits.
+    function _fillRanges(PoolKey calldata key, bytes32 id, int24 cLo, int24 cHi, bool side) internal {
+        int24 ts = key.tickSpacing;
+        for (int16 w = int16(cLo >> 8); w <= int16(cHi >> 8); ++w) {
+            uint256 bits = orderBits[id][side][w];
+            if (bits == 0) { if (w == type(int16).max) break; continue; }
+            int24 base = int24(w) * 256;
+            for (uint256 b = bits; b != 0; b &= b - 1) {
+                int24 c = base + int24(uint24(_lsb(b)));
+                if (c < cLo || c > cHi) continue;
+                int24 t = c * ts;
+                uint256 e = epochAt[_slot(id, t, side)];
+                if (e != 0) _fill(key, id, e, t, side);
+            }
+            if (w == type(int16).max) break;
+        }
+    }
+
     function _fill(PoolKey calldata key, bytes32 id, uint256 e, int24 tickLower, bool zeroForOne) internal {
         Epoch storage ep = epochs[e];
-        epochAt[_slot(id, tickLower, zeroForOne)] = 0; // new orders at this range start a new epoch
+        _close(id, tickLower, zeroForOne); // new orders at this range start a new epoch
         ep.filled = true;
-        (BalanceDelta d,) = POOL_MANAGER.modifyLiquidity(key,
+        (BalanceDelta d, BalanceDelta fees) = POOL_MANAGER.modifyLiquidity(key,
             ModifyLiquidityParams({tickLower: tickLower, tickUpper: tickLower + key.tickSpacing,
                 liquidityDelta: -int256(uint256(ep.liquidityTotal)), salt: bytes32(0)}), "");
         uint256 a0 = _pos(d.amount0());
         uint256 a1 = _pos(d.amount1());
         if (a0 > 0) POOL_MANAGER.take(key.currency0, address(this), a0);
         if (a1 > 0) POOL_MANAGER.take(key.currency1, address(this), a1);
-        ep.amount0 += a0;
-        ep.amount1 += a1;
+        (uint256 f0, uint256 f1) = _feesWithin(fees, a0, a1);
+        _bookFees(ep, f0, f1);
+        ep.amount0 += a0 - f0;
+        ep.amount1 += a1 - f1;
         emit OrderFilled(e, ep.amount0, ep.amount1);
     }
 
@@ -228,52 +262,96 @@ contract ElyoraHook {
             epochAt[s] = e;
             Epoch storage n = epochs[e];
             n.poolId = id; n.tickLower = tickLower; n.zeroForOne = zeroForOne;
+            _setBit(id, tickLower / key.tickSpacing, zeroForOne, true);
         }
+
+        // adding to the range's position also returns the fees it earned since its last change: they belong to the
+        // orders already in the epoch, so they are booked for them before this order's liquidity counts
+        bytes memory r = POOL_MANAGER.unlock(abi.encode(uint8(0), msg.sender, key, tickLower, int256(uint256(liquidity)), msg.value));
+        (uint256 nativeUsed, uint256 f0, uint256 f1) = abi.decode(r, (uint256, uint256, uint256));
         Epoch storage ep = epochs[e];
+        _bookFees(ep, f0, f1);
+        _accrue(ep, msg.sender);
         ep.liquidityTotal += liquidity;
         ep.liquidity[msg.sender] += liquidity;
-
-        bytes memory r = POOL_MANAGER.unlock(abi.encode(uint8(0), msg.sender, key, tickLower, int256(uint256(liquidity)), msg.value));
-        uint256 nativeUsed = abi.decode(r, (uint256));
         _sendNative(msg.sender, msg.value - nativeUsed); // refund what the range did not need
         emit OrderPlaced(msg.sender, e, id, tickLower, zeroForOne, liquidity);
     }
 
-    /// @notice Cancel an order that has not filled. You get back what it holds now; fees it earned stay with the
-    ///         others in the same range (or come to you if you are the last one). 1% of any part it already bought goes to Elyora.
+    /// @notice Cancel an order that has not filled. You get back what it holds now plus the trading fees it earned.
+    ///         1% of any part it already bought goes to Elyora.
     function cancel(uint256 e) external nonReentrant {
         Epoch storage ep = epochs[e];
         if (ep.filled) revert AlreadyFilled();
         uint128 l = ep.liquidity[msg.sender];
         if (l == 0) revert ZeroLiquidity();
         PoolKey memory key = keys[ep.poolId];
-        ep.liquidity[msg.sender] = 0;
-        ep.liquidityTotal -= l;
         bytes memory r = POOL_MANAGER.unlock(abi.encode(uint8(1), msg.sender, key, ep.tickLower, -int256(uint256(l)), uint256(0)));
         (uint256 p0, uint256 p1, uint256 f0, uint256 f1) = abi.decode(r, (uint256, uint256, uint256, uint256));
-        ep.amount0 += f0;
-        ep.amount1 += f1;
-        if (ep.liquidityTotal == 0) { // last one out takes the fees kept for the range
-            p0 += ep.amount0; p1 += ep.amount1; ep.amount0 = 0; ep.amount1 = 0;
-            epochAt[_slot(ep.poolId, ep.tickLower, ep.zeroForOne)] = 0;
+        _bookFees(ep, f0, f1);          // fees of the whole range up to now, shared by everyone still in it
+        _accrue(ep, msg.sender);
+        ep.liquidity[msg.sender] = 0;
+        ep.liquidityTotal -= l;
+        (uint256 g0, uint256 g1) = _takeFees(ep, msg.sender);
+        p0 += g0; p1 += g1;
+        if (ep.liquidityTotal == 0) { // last one out: rounding dust of the fees goes with it, the range is free again
+            p0 += ep.feeHeld0; p1 += ep.feeHeld1; ep.feeHeld0 = 0; ep.feeHeld1 = 0;
+            _close(ep.poolId, ep.tickLower, ep.zeroForOne);
         }
         _payOut(key, ep.zeroForOne, msg.sender, p0, p1, e, true);
         emit OrderCancelled(msg.sender, e, l);
     }
 
-    /// @notice Claim a filled order: your share of what the range holds, minus 1% of the side it bought.
+    /// @notice Claim a filled order: your share of what the range bought, the trading fees your order earned, minus 1%
+    ///         of the side it bought.
     function claim(uint256 e) external nonReentrant {
         Epoch storage ep = epochs[e];
         if (!ep.filled) revert NotFilled();
         uint128 l = ep.liquidity[msg.sender];
         if (l == 0) revert NothingToClaim();
+        _accrue(ep, msg.sender);
         uint256 a0 = (ep.amount0 * l) / ep.liquidityTotal;
         uint256 a1 = (ep.amount1 * l) / ep.liquidityTotal;
         ep.amount0 -= a0;
         ep.amount1 -= a1;
         ep.liquidityTotal -= l;
         ep.liquidity[msg.sender] = 0;
+        (uint256 g0, uint256 g1) = _takeFees(ep, msg.sender);
+        a0 += g0; a1 += g1;
+        if (ep.liquidityTotal == 0) { a0 += ep.feeHeld0; a1 += ep.feeHeld1; ep.feeHeld0 = 0; ep.feeHeld1 = 0; }
         _payOut(keys[ep.poolId], ep.zeroForOne, msg.sender, a0, a1, e, false);
+    }
+
+    // ---------------- fee bookkeeping per order ----------------
+
+    function _bookFees(Epoch storage ep, uint256 f0, uint256 f1) internal {
+        if (f0 == 0 && f1 == 0) return;
+        ep.feeHeld0 += f0;
+        ep.feeHeld1 += f1;
+        if (ep.liquidityTotal == 0) return; // nobody to credit: stays in feeHeld for the last one out
+        ep.feePerLiq0 += (f0 * FEE_P) / ep.liquidityTotal;
+        ep.feePerLiq1 += (f1 * FEE_P) / ep.liquidityTotal;
+    }
+
+    function _accrue(Epoch storage ep, address user) internal {
+        uint256 l = ep.liquidity[user];
+        if (l > 0) {
+            ep.feeOwed0[user] += (l * (ep.feePerLiq0 - ep.feeDebt0[user])) / FEE_P;
+            ep.feeOwed1[user] += (l * (ep.feePerLiq1 - ep.feeDebt1[user])) / FEE_P;
+        }
+        ep.feeDebt0[user] = ep.feePerLiq0;
+        ep.feeDebt1[user] = ep.feePerLiq1;
+    }
+
+    function _takeFees(Epoch storage ep, address user) internal returns (uint256 g0, uint256 g1) {
+        g0 = ep.feeOwed0[user];
+        g1 = ep.feeOwed1[user];
+        if (g0 > ep.feeHeld0) g0 = ep.feeHeld0; // never more than the epoch holds (rounding)
+        if (g1 > ep.feeHeld1) g1 = ep.feeHeld1;
+        ep.feeOwed0[user] = 0;
+        ep.feeOwed1[user] = 0;
+        ep.feeHeld0 -= g0;
+        ep.feeHeld1 -= g1;
     }
 
     function _payOut(PoolKey memory key, bool zeroForOne, address to, uint256 a0, uint256 a1, uint256 e, bool cancelled) internal {
@@ -295,27 +373,64 @@ contract ElyoraHook {
             abi.decode(data, (uint8, address, PoolKey, int24, int256, uint256));
         (BalanceDelta d, BalanceDelta fees) = POOL_MANAGER.modifyLiquidity(key,
             ModifyLiquidityParams({tickLower: tickLower, tickUpper: tickLower + key.tickSpacing, liquidityDelta: liq, salt: bytes32(0)}), "");
+        // v4 returns principal plus the fees the range position earned since its last change: split them
+        uint256 t0 = _pos(d.amount0());
+        uint256 t1 = _pos(d.amount1());
         if (op == 0) {
-            // place: the user pays what the range needs. Native HYPE only ever comes from this call's msg.value,
-            // never from HYPE the hook holds for other orders.
-            uint256 n0 = _neg(d.amount0());
-            uint256 n1 = _neg(d.amount1());
+            // place: the user pays the principal only. The fees are taken by the hook and booked for the epoch's orders.
+            // Native HYPE only ever comes from this call's msg.value, never from HYPE the hook holds for other orders.
+            uint256 n0 = _neg(d.amount0() - fees.amount0());
+            uint256 n1 = _neg(d.amount1() - fees.amount1());
             uint256 nativeUsed = key.currency0 == address(0) ? n0 : 0;
             if (nativeUsed > nativeBudget) revert NotEnoughNative();
             _settle(key.currency0, user, n0);
             _settle(key.currency1, user, n1);
-            return abi.encode(nativeUsed);
+            uint256 g0 = _pos(fees.amount0());
+            uint256 g1 = _pos(fees.amount1());
+            if (g0 > 0) POOL_MANAGER.take(key.currency0, address(this), g0);
+            if (g1 > 0) POOL_MANAGER.take(key.currency1, address(this), g1);
+            return abi.encode(nativeUsed, g0, g1);
         }
         // cancel: everything comes to the hook; split it into the user's principal and the range's fees
-        uint256 t0 = _pos(d.amount0());
-        uint256 t1 = _pos(d.amount1());
         if (t0 > 0) POOL_MANAGER.take(key.currency0, address(this), t0);
         if (t1 > 0) POOL_MANAGER.take(key.currency1, address(this), t1);
-        uint256 f0 = _pos(fees.amount0());
-        uint256 f1 = _pos(fees.amount1());
+        (uint256 f0, uint256 f1) = _feesWithin(fees, t0, t1);
+        return abi.encode(t0 - f0, t1 - f1, f0, f1);
+    }
+
+    /// @dev The fee part of a removal, never more than what was actually received.
+    function _feesWithin(BalanceDelta fees, uint256 t0, uint256 t1) internal pure returns (uint256 f0, uint256 f1) {
+        f0 = _pos(fees.amount0());
+        f1 = _pos(fees.amount1());
         if (f0 > t0) f0 = t0;
         if (f1 > t1) f1 = t1;
-        return abi.encode(t0 - f0, t1 - f1, f0, f1);
+    }
+
+    // ---------------- range bitmap ----------------
+
+    function _close(bytes32 id, int24 tickLower, bool zeroForOne) internal {
+        epochAt[_slot(id, tickLower, zeroForOne)] = 0;
+        _setBit(id, tickLower / keys[id].tickSpacing, zeroForOne, false);
+    }
+
+    function _setBit(bytes32 id, int24 c, bool side, bool on) internal {
+        int16 w = int16(c >> 8);
+        uint256 m = uint256(1) << (uint24(c) & 0xff);
+        if (on) orderBits[id][side][w] |= m;
+        else orderBits[id][side][w] &= ~m;
+    }
+
+    /// @dev Index of the lowest set bit of a non-zero word.
+    function _lsb(uint256 x) internal pure returns (uint8 r) {
+        r = 255;
+        if (x & type(uint128).max > 0) { r -= 128; } else { x >>= 128; }
+        if (x & type(uint64).max > 0) { r -= 64; } else { x >>= 64; }
+        if (x & type(uint32).max > 0) { r -= 32; } else { x >>= 32; }
+        if (x & type(uint16).max > 0) { r -= 16; } else { x >>= 16; }
+        if (x & type(uint8).max > 0) { r -= 8; } else { x >>= 8; }
+        if (x & 0xf > 0) { r -= 4; } else { x >>= 4; }
+        if (x & 0x3 > 0) { r -= 2; } else { x >>= 2; }
+        if (x & 0x1 > 0) { r -= 1; }
     }
 
     function _settle(address currency, address from, uint256 amount) internal {
@@ -377,6 +492,14 @@ contract ElyoraHook {
     {
         Epoch storage ep = epochs[e];
         return (ep.filled, ep.poolId, ep.tickLower, ep.zeroForOne, ep.liquidityTotal, ep.amount0, ep.amount1);
+    }
+
+    /// @notice Trading fees an order in epoch `e` has earned so far (booked up to the last change of the range).
+    function feesOf(uint256 e, address owner) external view returns (uint256 fee0, uint256 fee1) {
+        Epoch storage ep = epochs[e];
+        uint256 l = ep.liquidity[owner];
+        fee0 = ep.feeOwed0[owner] + (l * (ep.feePerLiq0 - ep.feeDebt0[owner])) / FEE_P;
+        fee1 = ep.feeOwed1[owner] + (l * (ep.feePerLiq1 - ep.feeDebt1[owner])) / FEE_P;
     }
 
     function liquidityOf(uint256 e, address owner) external view returns (uint128) {

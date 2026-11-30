@@ -1,6 +1,6 @@
 # Internal security review
 
-**This is not an audit.** It is the review done by the team that wrote the code, published so anyone can check it. An independent audit has been requested, and its report will be added to this repository.
+**This is not an audit.** It is the review done by the team that wrote the code, published so anyone can check it, plus the findings of an external review by HEY Research Lab (see below). A full independent audit has been requested, and its report will be added to this repository.
 
 Scope: `ElyoraStakes`, `ElyoraOrders`, `ElyoraHook`, `ElyoraFarm`, `src/v4/V4.sol` at the commit that adds this file.
 
@@ -44,7 +44,8 @@ No contract has an owner, admin, pause, upgrade or rescue function.
 - **Rounding.** Uniswap rounds deposits up and withdrawals down by a few wei. Fee accounting rounds down, so small dust can remain in the contracts.
 - **Tokens.** Built for standard ERC-20 tokens such as ELYORA and MONTRA. Fee-on-transfer or rebasing tokens are not supported.
 - **`FEE_TO` is a single wallet.** If its key were lost or stolen, only unclaimed protocol fees and the two powers above (lower the fee, raise the cap) would be affected, never deposits.
-- **ElyoraHook gas (open, must be fixed before deployment).** `afterSwap` walks every range a swap crosses, one tick spacing at a time, with no upper bound. A swap that moves the price across many ranges can run out of gas, which would block large swaps in that pool. ElyoraHook is not deployed; it will be changed to visit only ranges that hold orders before it is.
+- **ElyoraHook gas (fixed in the source, not deployed).** `afterSwap` used to walk every range a swap crossed, one tick spacing at a time, with no upper bound. It now keeps a bitmap of the ranges that hold open orders (256 ranges per word, like Uniswap's tick bitmap) and only visits those, and pools on the hook need a tick spacing of at least 10. In the simulation a swap across about 5,000 ranges with one order went from 14.5M gas to 492k gas (`test/hookfees.sim.mjs`).
+- **Who creates hook pools.** `createPool` is open to anyone, so the first caller for a pair and tick spacing sets that pool's base fee and starting price. The app should only list pools that Elyora created or reviewed. (Low, noted by HEY Research Lab.)
 - **Tokens that return nothing from `transfer`.** ElyoraOrders expects `transfer` to return `true`. An order that buys a token which returns nothing (old USDT style) could be placed but never claimed or cancelled, because paying it out reverts. The website checks the bought token before placing an order and refuses such tokens; a direct contract call is not protected.
 - **Keeper griefing.** Anyone can place an order on a pool whose token or hook makes `settle` revert or burn gas. The contract is unaffected, but a keeper that settles in one batch would stall. The Elyora keeper dry-runs every batch, retries one order at a time when a batch fails, gives up on an order after 3 failures (its owner can still settle or cancel), and refuses any settle that would cost more than 600k gas per order.
 
@@ -57,6 +58,23 @@ A second full read of all four contracts after deployment, looking for ways to t
 - Both contract addresses have hook permission bits set by chance. A pool could be initialised with either as its hook, but every hook call would hit a function that does not exist and revert, so such a pool cannot be used for anything.
 
 Findings: the three items marked above under known limits (hook gas, non-standard tokens, keeper griefing).
+
+This pass missed the issue below in ElyoraStakes: the first point above holds for fees earned before a deposit, but not for the fee the deposit's own swap pays.
+
+## External review: HEY Research Lab (1 December 2026)
+
+HEY Research Lab reviewed `ElyoraHook`, `src/v4/V4.sol`, `ElyoraStakes` and `ElyoraOrders` at commit `23e2f80`, as one of their free reviews, and reported privately (GitHub advisory GHSA-h542-v2v4-r3fj) with a proof for each finding on a fork of Elysium. Thank you.
+
+Both findings come from the same Uniswap v4 rule: `modifyLiquidity` returns the principal **plus the fees the position earned since its last change**, and the code treated it as principal only. Neither finding lets anyone take deposits, orders or rewards.
+
+| # | Contract | Severity | Issue | Status |
+|---|---|---|---|---|
+| H-1 | ElyoraStakes (live) | Medium | In a one-coin deposit the vault swaps in its own pool first. That swap's 1% fee accrues to the vault's position, and the `modifyLiquidity` that follows returned it inside the delta, so it was refunded to the depositor instead of being booked for the stakers and `FEE_TO`. A one-coin deposit followed by a two-coin withdrawal worked as a swap with no LP fee (0.90% better than a swap in the proof). | Fixed in `src/ElyoraStakes.sol` (v2): fees are collected again right after the deposit's swap, before liquidity is added. Not deployed yet. On the live v1 vault, one-coin deposits are turned off on the website; the contract cannot be paused, so direct calls still work, and the loss is limited to swap fees. |
+| H-2 | ElyoraHook (not deployed) | Medium | `place` added liquidity to an epoch's shared position without accounting for the fees that position had earned. A positive fee amount was never taken, so `place` reverted (`CurrencyNotSettled`) once the price had traded into an open range and back out; otherwise the new order paid less, taking fees that belonged to the orders already there. | Fixed: fees returned by every add, removal and fill are booked per order (fee per unit of liquidity, with a debt per order), so each order gets the fees earned while it was in the range. New orders pay principal only. Re-check by HEY Research Lab requested before deployment. |
+
+Lower-severity notes from the same review: open `createPool` (listed under known limits), the `afterSwap` loop (fixed, see above), and dust-sized one-coin deposits on ElyoraStakes reverting when their swap fee exceeded the principal of one currency (no longer possible with the H-1 fix, which collects that fee before liquidity is added). ElyoraOrders: nothing Medium or higher.
+
+Regression tests: `test/stakes.sim.mjs` checks that the swap fee of HYPE-only and ELYORA-only deposits is booked for stakers and `FEE_TO`; `test/hookfees.sim.mjs` replays the H-2 proof (it fails on the old code with `CurrencyNotSettled` and passes on the new code) and checks that the first order keeps its fees.
 
 ## Off-chain review
 

@@ -5,7 +5,7 @@ pragma solidity 0.8.24;
 // Source: https://github.com/elyora-liquidity/elyora-hook (src/v4/V4.sol + src/ElyoraStakes.sol)
 // Compiler: solc 0.8.24, optimizer on (200 runs), viaIR: true, EVM version: shanghai.
 // In Remix, pick "ElyoraStakes" in the CONTRACT list (the other entries are small helper libraries).
-// NOT DEPLOYED. Not audited yet.
+// v2: books the swap fee of one-coin deposits for stakers (fix for GHSA-h542-v2v4-r3fj). NOT DEPLOYED yet.
 
 // The small part of Uniswap v4-core that the Elyora hook uses, written out so the repository builds with plain solc.
 // Layouts and selectors match v4-core (https://github.com/Uniswap/v4-core).
@@ -362,6 +362,10 @@ contract ElyoraStakes {
             bool zeroForOne = op.kind == 1;
             (uint256 paid, uint256 out) = _swap(key, zeroForOne, _swapPart(zeroForOne ? have0 : have1, zeroForOne));
             if (zeroForOne) { have0 -= paid; have1 += out; } else { have1 -= paid; have0 += out; }
+            // The swap just paid the pool fee to this vault's position. Book it for the stakers and FEE_TO now:
+            // otherwise the modifyLiquidity below would return it inside the caller delta (v4 adds accrued fees to it)
+            // and it would come back to the depositor as a refund. (HEY Research Lab, GHSA-h542-v2v4-r3fj)
+            _collectFees(key);
         }
         // largest liquidity both sides can pay for at the current price, with a small margin for rounding
         liquidity = (_liquidityFor(have0, have1) * 9_999) / 10_000;
