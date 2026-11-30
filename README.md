@@ -2,18 +2,18 @@
 
 Smart contracts for [Elyora](https://elyora.io), the swap and LP app on Kinetiq's Elysium (chain 99901), built on Uniswap v4.
 
-Everything Elyora runs today (swap, liquidity shapes, limit orders closed from Portfolio, one-coin deposits, Elyora Pools) uses Uniswap's own contracts, with no Elyora contract in between. This repository holds the first Elyora contracts. They are written here in the open and tested here, and **none of them goes live before an independent audit**. The audit report will be published in this repository.
+Swaps, liquidity shapes, one-coin deposits and Elyora Pools use Uniswap's own contracts, with no Elyora contract in between. Elyora Stakes and limit orders use the Elyora contracts in this repository. They are written and tested in the open, verified on the explorer, and live as a capped beta. An independent audit is planned before the beta cap is raised substantially, and its report will be published here.
 
-> **Status: work in progress. Nothing here is deployed.** Do not send funds to any address claiming to be one of these contracts until it is listed under [Deployed addresses](#deployed-addresses) and announced by [@ElyoraLP](https://x.com/ElyoraLP).
+> **Status: ElyoraStakes and ElyoraOrders are live on Elysium as a beta, not audited yet.** Only the addresses under [Deployed addresses](#deployed-addresses) are ours. ElyoraStakes deposits are capped during the beta; use small amounts.
 
 ## Contracts
 
 | Contract | What it does | Status |
 |---|---|---|
-| `ElyoraFarm` | Stake any token, earn HYPE streamed over 7 days (a standalone reward contract) | Written, tested on a local chain |
-| `ElyoraHook` | Uniswap v4 hook: market-following fees, launch protection, limit orders that close themselves | Written, tested by simulation against the live Elysium PoolManager |
-| `ElyoraStakes` | Deposit HYPE, ELYORA or both. The vault holds one wide position in the ELYORA / HYPE Elyora Pool (1%, no hook). Earn its trading fees plus HYPE rewards | Written, tested by simulation against the live Elysium PoolManager |
-| `ElyoraOrders` | Limit orders on any v4 pool, including Montra pools. Settled by the Elyora bot (or anyone) once the price crosses, then claimed. 1% of what the order bought | Written, tested by simulation against the live Elysium PoolManager |
+| `ElyoraFarm` | Stake any token, earn HYPE streamed over 7 days (a standalone reward contract) | Written and tested, not deployed |
+| `ElyoraHook` | Uniswap v4 hook: market-following fees, launch protection, limit orders that close themselves | Written and tested, not deployed |
+| `ElyoraStakes` | Deposit HYPE, ELYORA or both. The vault holds one wide position in the ELYORA / HYPE Elyora Pool (1%, no hook). Earn its trading fees plus HYPE rewards | **Live (beta, capped)**, verified |
+| `ElyoraOrders` | Limit orders on any v4 pool, including Montra pools. Settled by the Elyora bot (or anyone) once the price crosses, then claimed. 1% of what the order bought | **Live (beta)**, verified |
 
 ## ElyoraStakes
 
@@ -160,7 +160,18 @@ Latest simulation of the hook (MONTRA / HYPE pool created on the hook, liquidity
 
 ## Deployed addresses
 
-None yet.
+Elysium, chain id 99901. Both verified on the explorer (exact match with `flat/`, solc 0.8.24, optimizer 200, viaIR, shanghai).
+
+| Contract | Address | Deployed |
+|---|---|---|
+| ElyoraStakes | [`0xd3F3d7423215F05DCC9880Ea639443337A33a696`](https://elysium.kinetiq.xyz/explorer/address/0xd3F3d7423215F05DCC9880Ea639443337A33a696) | tx `0x4a9b7a98fca21016a67ef0d7de75a32e2feab4375e76e83156286ddd177e97ac` |
+| ElyoraOrders | [`0xFF9EfB93355364697D14Bdd9Fe89d09C2e5509Fd`](https://elysium.kinetiq.xyz/explorer/address/0xFF9EfB93355364697D14Bdd9Fe89d09C2e5509Fd) | block 13272671, tx `0x371c0eb4fa3f9f190dd9e9d51444b1c87b46259f6f4e0f4cba8e08e616e9e7de` |
+
+ElyoraStakes constructor: ELYORA `0x335D0E915af9d11489b8502FE980aCd5660C7796`, fee 1%, tick spacing 201, full range (-887214 to 887214), beta cap `268633731859982720754620` (about 200 HYPE of total deposits at deployment), price source = the Montra ELYORA pool `0x34aee1e951e6e564009de56b2685507dff7de289edb3d39808aa37f7c3193874`. Its ELYORA / HYPE pool (`0x81d060e57432f0c48d3bb01b9731063e827d5c3507d55384634d373992b76f5f`) is created by the first two-coin deposit.
+
+Both were deployed from the ELYORA creator wallet `0x710E3b690eBc703A166e4754783C49937F4F4121`, which is also `FEE_TO`. Neither contract gives the deployer any power.
+
+Use them at [elyora.io/stakes](https://elyora.io/stakes) and from the limit-order option at [elyora.io/create](https://elyora.io/create).
 
 ## License
 

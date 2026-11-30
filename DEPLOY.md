@@ -1,5 +1,7 @@
 # Deploying with Remix
 
+> Done on Elysium: ElyoraOrders at `0xFF9EfB93355364697D14Bdd9Fe89d09C2e5509Fd`, ElyoraStakes at `0xd3F3d7423215F05DCC9880Ea639443337A33a696`, both verified. See the README for details. This guide stays as the record of how they were deployed.
+
 Network: **Elysium**, chain id 99901. All three contracts have no owner, so the deploying wallet gets no powers. The only special address is `FEE_TO` (`0x710E3b690eBc703A166e4754783C49937F4F4121`), written into the code.
 
 ## 0. Compiler settings (Remix)

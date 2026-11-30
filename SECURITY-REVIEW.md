@@ -46,8 +46,9 @@ No contract has an owner, admin, pause, upgrade or rescue function.
 - **`FEE_TO` is a single wallet.** If its key were lost or stolen, only unclaimed protocol fees and the two powers above (lower the fee, raise the cap) would be affected, never deposits.
 - **ElyoraHook gas.** `afterSwap` checks every range a swap crosses; a very large price move costs more gas for that swap.
 
-## Before mainnet
+## Beta
 
-- Beta cap on ElyoraStakes (about 200 HYPE).
+- Deployed on Elysium as a beta: ElyoraStakes `0xd3F3d7423215F05DCC9880Ea639443337A33a696`, ElyoraOrders `0xFF9EfB93355364697D14Bdd9Fe89d09C2e5509Fd`, both verified.
+- Beta cap on ElyoraStakes (about 200 HYPE of total deposits at deployment).
 - Independent audit before the cap is raised substantially.
 - Bug reports: contact @ElyoraLP on X.
