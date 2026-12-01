@@ -76,6 +76,12 @@ Lower-severity notes from the same review: open `createPool` (listed under known
 
 Regression tests: `test/stakes.sim.mjs` checks that the swap fee of HYPE-only and ELYORA-only deposits is booked for stakers and `FEE_TO`; `test/hookfees.sim.mjs` replays the H-2 proof (it fails on the old code with `CurrencyNotSettled` and passes on the new code) and checks that the first order keeps its fees.
 
+### Follow-up on the H-1 fix (GHSA-fc2r-w97m-7x24)
+
+Reported privately by ngominhtam1998 on commit `1406248`, before the updated ElyoraStakes was deployed. Thank you.
+
+The H-1 fix collects the swap fee before liquidity is added, but a depositor who already had a stake was brought up to date before that collection and synced after it, so the share of that fee earned by their existing stake was never credited and stayed in the vault. It only affected someone staking again with one coin, and only the updated contract, which is not deployed. Fixed by crediting the depositor right after that fee is collected and before their new liquidity counts (`_accrue` after `_collectFees` in `_deposit`). `test/stakes.sim.mjs` now has an existing staker stake again with one coin and checks that their share of the fee is credited (it was 0 before the fix).
+
 ## Off-chain review
 
 The website and the keeper are part of what users trust, so they were reviewed too.

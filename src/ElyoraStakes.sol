@@ -246,6 +246,9 @@ contract ElyoraStakes {
             // otherwise the modifyLiquidity below would return it inside the caller delta (v4 adds accrued fees to it)
             // and it would come back to the depositor as a refund. (HEY Research Lab, GHSA-h542-v2v4-r3fj)
             _collectFees(key);
+            // credit the depositor's existing stake with its share of that fee before its new liquidity counts
+            // (ngominhtam1998, GHSA-fc2r-w97m-7x24)
+            _accrue(op.user);
         }
         // largest liquidity both sides can pay for at the current price, with a small margin for rounding
         liquidity = (_liquidityFor(have0, have1) * 9_999) / 10_000;

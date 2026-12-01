@@ -4,7 +4,7 @@
 
 ## ElyoraStakes v2 (the fix for GHSA-h542-v2v4-r3fj)
 
-Same steps and the **same constructor arguments** as v1 (section 2 below), with `flat/ElyoraStakes.flat.sol` as it is now. Check that the bytecode starts with `6101a034620002cc57601f620031c5` (v1 started with `...31bb`).
+Same steps and the **same constructor arguments** as v1 (section 2 below), with `flat/ElyoraStakes.flat.sol` as it is now. Check that the bytecode starts with `6101a034620002cc57601f620031dd` (v1 started with `...31bb`).
 
 v2 joins the pool v1 already uses (ELYORA / HYPE, 1%, tick spacing 201), so no pool is created and one-coin deposits work from the first stake once there is liquidity. Both vaults are separate positions in that pool and share its trading fees by liquidity.
 

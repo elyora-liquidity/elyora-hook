@@ -70,6 +70,11 @@ const blocks = [
     N('acc0b', v('accFee0', [], D)), N('po0b', v('protocolOwed0', [], D)), N('acc1a', v('accFee1', [], D)), N('po1a', v('protocolOwed1', [], D)),
     N('cTok', v('depositToken', [eth('10000000'), 0], C)),
     N('acc1b', v('accFee1', [], D)), N('po1b', v('protocolOwed1', [], D)),
+    // GHSA-fc2r-w97m-7x24: an existing staker stakes again with one coin. Its existing liquidity must get its share
+    // of the fee from that deposit's own swap, not lose it.
+    N('aPend0', v('pending', [A], D)),
+    N('aHype', v('depositHype', [0], A, eth('5'))),
+    N('aPend1', v('pending', [A], D)),
     N('slip', v('depositHype', [ethers.MaxUint256 / 2n], B, eth('1'))),     // minimum not met: refused
     N('buy', call(S, buy.to, buy.data, buy.value)),
     N('sell', call(S, sell.to, sell.data, sell.value)),
@@ -128,6 +133,8 @@ ok(st('cTok'), 'C deposited ELYORA only' + err('cTok'));
 // That fee must be booked for the stakers and FEE_TO, not refunded to the depositor.
 const U = n => BigInt(R(n).returnData);
 ok(U('acc0b') > U('acc0a') && U('po0b') > U('po0a'), `HYPE-only deposit: its swap fee is booked for stakers and FEE_TO (protocol +${fmt(U('po0b') - U('po0a'))} HYPE)`);
+const [ap0] = dec('pending', 'aPend0'), [ap1] = dec('pending', 'aPend1');
+ok(st('aHype') && ap1 > ap0, `an existing staker who stakes again with one coin keeps its share of that swap's fee (+${fmt(ap1 - ap0)} HYPE)` + err('aHype'));
 ok(U('acc1b') > U('acc1a') && U('po1b') > U('po1a'), `ELYORA-only deposit: its swap fee is booked for stakers and FEE_TO (protocol +${fmt(U('po1b') - U('po1a'))} ELYORA)`);
 ok(!st('slip'), 'a deposit below the caller\'s minimum is refused');
 ok(st('buy') && st('sell'), 'swaps through the pool with Uniswap\'s Universal Router' + err('buy') + err('sell'));
