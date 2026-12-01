@@ -6,7 +6,7 @@ Swaps, liquidity shapes, one-coin deposits and Elyora Pools use Uniswap's own co
 
 > **Status: ElyoraStakes and ElyoraOrders are live on Elysium as a beta.** Only the addresses under [Deployed addresses](#deployed-addresses) are ours. ElyoraStakes deposits are capped during the beta; use small amounts.
 >
-> **External review (1 Dec 2026):** HEY Research Lab reported two Medium findings, one in the live ElyoraStakes (v1) and one in ElyoraHook (not deployed). Both are fixed in `src/` and listed in [SECURITY-REVIEW.md](SECURITY-REVIEW.md). `src/ElyoraStakes.sol` is now v2 and is not deployed yet; the source of the live v1 vault is kept in [`flat/deployed/ElyoraStakes.v1.flat.sol`](flat/deployed/ElyoraStakes.v1.flat.sol). On v1, staking with one coin is turned off on elyora.io.
+> **Reviewed by HEY Research Lab, findings fixed and re-tested (Dec 2026).** Two Medium findings, one in ElyoraStakes and one in ElyoraHook (not deployed), plus a follow-up on the ElyoraStakes fix reported separately. All are fixed and listed in [SECURITY-REVIEW.md](SECURITY-REVIEW.md). This is a review of the code they read, not a full audit. ElyoraStakes now runs on an updated contract (`0x8f66554Ad5329A7c2C4cF763173E2Ab4475bdB12`); the previous one (`0xd3F3d7423215F05DCC9880Ea639443337A33a696`) stays open for withdrawals and claims until its stakers move over.
 
 ## Contracts
 
@@ -14,7 +14,7 @@ Swaps, liquidity shapes, one-coin deposits and Elyora Pools use Uniswap's own co
 |---|---|---|
 | `ElyoraFarm` | Stake any token, earn HYPE streamed over 7 days (a standalone reward contract) | Written and tested, not deployed |
 | `ElyoraHook` | Uniswap v4 hook: market-following fees, launch protection, limit orders that close themselves | Written and tested, not deployed |
-| `ElyoraStakes` | Deposit HYPE, ELYORA or both. The vault holds one wide position in the ELYORA / HYPE Elyora Pool (1%, no hook). Earn its trading fees plus HYPE rewards | v1 **live (beta, capped)**, [✓ verified](https://elysium.kinetiq.xyz/address/0xd3F3d7423215F05DCC9880Ea639443337A33a696?tab=contract). v2 with the review fix: in `src/`, not deployed |
+| `ElyoraStakes` | Deposit HYPE, ELYORA or both. The vault holds one wide position in the ELYORA / HYPE Elyora Pool (1%, no hook). Earn its trading fees plus HYPE rewards | **Live (beta, capped)**, [✓ verified](https://elysium.kinetiq.xyz/address/0x8f66554Ad5329A7c2C4cF763173E2Ab4475bdB12?tab=contract). Previous contract open for withdrawals |
 | `ElyoraOrders` | Limit orders on any v4 pool, including Montra pools. Settled by the Elyora bot (or anyone) once the price crosses, then claimed. 1% of what the order bought | **Live (beta)**, [✓ verified](https://elysium.kinetiq.xyz/address/0xFF9EfB93355364697D14Bdd9Fe89d09C2e5509Fd?tab=contract) |
 
 ## ElyoraStakes
@@ -164,16 +164,17 @@ Latest simulation of the hook (MONTRA / HYPE pool created on the hook, liquidity
 
 ## Deployed addresses
 
-Elysium, chain id 99901. Both are **fully verified** on the Elysium explorer: the code on chain is exactly the source in [`flat/`](flat) (solc 0.8.24, optimizer 200, viaIR, shanghai; the verified copies use Windows line endings, as saved by Remix, with identical content).
+Elysium, chain id 99901. All are **verified** on the Elysium explorer: the code on chain is exactly the source in [`flat/`](flat) (the header comment of each flat file was written before its deployment and is kept as it was, so the source matches byte for byte) (solc 0.8.24, optimizer 200, viaIR, shanghai; the verified copies use Windows line endings, as saved by Remix, with identical content).
 
 | Contract | Address | Source | Deployed |
 |---|---|---|---|
-| ElyoraStakes | [`0xd3F3d7423215F05DCC9880Ea639443337A33a696`](https://elysium.kinetiq.xyz/address/0xd3F3d7423215F05DCC9880Ea639443337A33a696) | [✓ Verified](https://elysium.kinetiq.xyz/address/0xd3F3d7423215F05DCC9880Ea639443337A33a696?tab=contract) | tx `0x4a9b7a98fca21016a67ef0d7de75a32e2feab4375e76e83156286ddd177e97ac` |
+| ElyoraStakes | [`0x8f66554Ad5329A7c2C4cF763173E2Ab4475bdB12`](https://elysium.kinetiq.xyz/address/0x8f66554Ad5329A7c2C4cF763173E2Ab4475bdB12) | [✓ Verified](https://elysium.kinetiq.xyz/address/0x8f66554Ad5329A7c2C4cF763173E2Ab4475bdB12?tab=contract) | block 14563220, tx `0xe6f6801d58675da09de1b111d47904f8f2ce641b2b2dcbb4dc708f520cbdd9e6`, from commit `5b130eb` |
+| ElyoraStakes (previous) | [`0xd3F3d7423215F05DCC9880Ea639443337A33a696`](https://elysium.kinetiq.xyz/address/0xd3F3d7423215F05DCC9880Ea639443337A33a696) | [✓ Verified](https://elysium.kinetiq.xyz/address/0xd3F3d7423215F05DCC9880Ea639443337A33a696?tab=contract) | tx `0x4a9b7a98fca21016a67ef0d7de75a32e2feab4375e76e83156286ddd177e97ac`, from commit `23e2f80`. Open for withdrawals and claims; source in [`flat/deployed/`](flat/deployed) |
 | ElyoraOrders | [`0xFF9EfB93355364697D14Bdd9Fe89d09C2e5509Fd`](https://elysium.kinetiq.xyz/address/0xFF9EfB93355364697D14Bdd9Fe89d09C2e5509Fd) | [✓ Verified](https://elysium.kinetiq.xyz/address/0xFF9EfB93355364697D14Bdd9Fe89d09C2e5509Fd?tab=contract) | block 13272671, tx `0x371c0eb4fa3f9f190dd9e9d51444b1c87b46259f6f4e0f4cba8e08e616e9e7de` |
 
-ElyoraStakes constructor: ELYORA `0x335D0E915af9d11489b8502FE980aCd5660C7796`, fee 1%, tick spacing 201, full range (-887214 to 887214), beta cap `268633731859982720754620` (about 200 HYPE of total deposits at deployment), price source = the Montra ELYORA pool `0x34aee1e951e6e564009de56b2685507dff7de289edb3d39808aa37f7c3193874`. Its ELYORA / HYPE pool (`0x81d060e57432f0c48d3bb01b9731063e827d5c3507d55384634d373992b76f5f`) is created by the first two-coin deposit.
+ElyoraStakes constructor: ELYORA `0x335D0E915af9d11489b8502FE980aCd5660C7796`, fee 1%, tick spacing 201, full range (-887214 to 887214), beta cap `268633731859982720754620` (about 200 HYPE of total deposits at deployment), price source = the Montra ELYORA pool `0x34aee1e951e6e564009de56b2685507dff7de289edb3d39808aa37f7c3193874`. Its ELYORA / HYPE pool (`0x81d060e57432f0c48d3bb01b9731063e827d5c3507d55384634d373992b76f5f`) was created by the first two-coin deposit into the previous contract. The updated contract uses the same constructor values and the same pool.
 
-Both were deployed from the ELYORA creator wallet `0x710E3b690eBc703A166e4754783C49937F4F4121`, which is also `FEE_TO`. Neither contract gives the deployer any power.
+All were deployed from the ELYORA creator wallet `0x710E3b690eBc703A166e4754783C49937F4F4121`, which is also `FEE_TO`. Neither contract gives the deployer any power.
 
 Use them at [elyora.io/stakes](https://elyora.io/stakes) and from the limit-order option at [elyora.io/create](https://elyora.io/create).
 

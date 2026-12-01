@@ -1,16 +1,14 @@
 # Deploying with Remix
 
-> Done on Elysium: ElyoraOrders at `0xFF9EfB93355364697D14Bdd9Fe89d09C2e5509Fd`, ElyoraStakes v1 at `0xd3F3d7423215F05DCC9880Ea639443337A33a696`, both verified. See the README for details. This guide stays as the record of how they were deployed.
+> Done on Elysium: ElyoraOrders at `0xFF9EfB93355364697D14Bdd9Fe89d09C2e5509Fd`; ElyoraStakes at `0x8f66554Ad5329A7c2C4cF763173E2Ab4475bdB12` (updated after the HEY Research Lab review, commit `5b130eb`); the previous ElyoraStakes at `0xd3F3d7423215F05DCC9880Ea639443337A33a696` (commit `23e2f80`), open for withdrawals and claims. All verified. See the README for details. This guide stays as the record of how they were deployed.
 
-## ElyoraStakes v2 (the fix for GHSA-h542-v2v4-r3fj)
+Network: **Elysium**, chain id 99901. The contracts have no owner, so the deploying wallet gets no powers. The only special address is `FEE_TO` (`0x710E3b690eBc703A166e4754783C49937F4F4121`), written into the code.
 
-Same steps and the **same constructor arguments** as v1 (section 2 below), with `flat/ElyoraStakes.flat.sol` as it is now. Check that the bytecode starts with `6101a034620002cc57601f620031dd` (v1 started with `...31bb`).
+## The updated ElyoraStakes
 
-v2 joins the pool v1 already uses (ELYORA / HYPE, 1%, tick spacing 201), so no pool is created and one-coin deposits work from the first stake once there is liquidity. Both vaults are separate positions in that pool and share its trading fees by liquidity.
+Deployed with the same steps and the **same constructor arguments** as the first one (section 2 below), from `flat/ElyoraStakes.flat.sol` at commit `5b130eb`. Its bytecode starts with `6101a034620002cc57601f620031dd`. It joins the pool the previous contract created (ELYORA / HYPE, 1%, tick spacing 201), so no pool is created; both contracts are separate positions in that pool and share its trading fees by liquidity.
 
-Moving over: stakers withdraw from v1 (their fees and rewards are paid out with the withdrawal) and stake in v2. Nobody can move funds for them, and v1 keeps working for withdrawals and claims forever. HYPE rewards should only be added to v2 from then on.
-
-Network: **Elysium**, chain id 99901. All three contracts have no owner, so the deploying wallet gets no powers. The only special address is `FEE_TO` (`0x710E3b690eBc703A166e4754783C49937F4F4121`), written into the code.
+Moving over: stakers withdraw from the previous contract (their fees and rewards are paid out with the withdrawal) and stake in the updated one. Nobody can move funds for them, and the previous contract keeps working for withdrawals and claims forever. HYPE rewards are only added to the updated contract.
 
 ## 0. Compiler settings (Remix)
 

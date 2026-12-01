@@ -6,7 +6,7 @@ What we are asking reviewers to look at, in order of priority.
 
 | Contract | Lines | Address (Elysium, chain 99901) |
 |---|---|---|
-| `src/ElyoraStakes.sol` | ~480 | `0xd3F3d7423215F05DCC9880Ea639443337A33a696` |
+| `src/ElyoraStakes.sol` | ~480 | `0x8f66554Ad5329A7c2C4cF763173E2Ab4475bdB12` (previous: `0xd3F3d7423215F05DCC9880Ea639443337A33a696`) |
 | `src/ElyoraOrders.sol` | ~260 | `0xFF9EfB93355364697D14Bdd9Fe89d09C2e5509Fd` |
 | `src/v4/V4.sol` (shared types and math) | ~120 | |
 

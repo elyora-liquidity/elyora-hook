@@ -63,14 +63,14 @@ This pass missed the issue below in ElyoraStakes: the first point above holds fo
 
 ## External review: HEY Research Lab (1 December 2026)
 
-HEY Research Lab reviewed `ElyoraHook`, `src/v4/V4.sol`, `ElyoraStakes` and `ElyoraOrders` at commit `23e2f80`, as one of their free reviews, and reported privately (GitHub advisory GHSA-h542-v2v4-r3fj) with a proof for each finding on a fork of Elysium. Thank you.
+HEY Research Lab reviewed `ElyoraHook`, `src/v4/V4.sol`, `ElyoraStakes` and `ElyoraOrders` at commit `23e2f80`, as one of their free reviews, and reported privately (GitHub advisory GHSA-h542-v2v4-r3fj) with a proof for each finding on a fork of Elysium, then re-tested the fixes at `5b130eb`. Thank you.
 
 Both findings come from the same Uniswap v4 rule: `modifyLiquidity` returns the principal **plus the fees the position earned since its last change**, and the code treated it as principal only. Neither finding lets anyone take deposits, orders or rewards.
 
 | # | Contract | Severity | Issue | Status |
 |---|---|---|---|---|
-| H-1 | ElyoraStakes (live) | Medium | In a one-coin deposit the vault swaps in its own pool first. That swap's 1% fee accrues to the vault's position, and the `modifyLiquidity` that follows returned it inside the delta, so it was refunded to the depositor instead of being booked for the stakers and `FEE_TO`. A one-coin deposit followed by a two-coin withdrawal worked as a swap with no LP fee (0.90% better than a swap in the proof). | Fixed in `src/ElyoraStakes.sol` (v2): fees are collected again right after the deposit's swap, before liquidity is added. Not deployed yet. On the live v1 vault, one-coin deposits are turned off on the website; the contract cannot be paused, so direct calls still work, and the loss is limited to swap fees. |
-| H-2 | ElyoraHook (not deployed) | Medium | `place` added liquidity to an epoch's shared position without accounting for the fees that position had earned. A positive fee amount was never taken, so `place` reverted (`CurrencyNotSettled`) once the price had traded into an open range and back out; otherwise the new order paid less, taking fees that belonged to the orders already there. | Fixed: fees returned by every add, removal and fill are booked per order (fee per unit of liquidity, with a debt per order), so each order gets the fees earned while it was in the range. New orders pay principal only. Re-check by HEY Research Lab requested before deployment. |
+| H-1 | ElyoraStakes (live) | Medium | In a one-coin deposit the vault swaps in its own pool first. That swap's 1% fee accrues to the vault's position, and the `modifyLiquidity` that follows returned it inside the delta, so it was refunded to the depositor instead of being booked for the stakers and `FEE_TO`. A one-coin deposit followed by a two-coin withdrawal worked as a swap with no LP fee (0.90% better than a swap in the proof). | Fixed: fees are collected again right after the deposit's swap, before liquidity is added. Re-tested by HEY Research Lab at `5b130eb` and deployed as the updated contract `0x8f66554Ad5329A7c2C4cF763173E2Ab4475bdB12`. The previous contract `0xd3F3d7423215F05DCC9880Ea639443337A33a696` cannot be changed or paused; it stays open for withdrawals and claims, and the website sends new stakes to the updated contract. |
+| H-2 | ElyoraHook (not deployed) | Medium | `place` added liquidity to an epoch's shared position without accounting for the fees that position had earned. A positive fee amount was never taken, so `place` reverted (`CurrencyNotSettled`) once the price had traded into an open range and back out; otherwise the new order paid less, taking fees that belonged to the orders already there. | Fixed: fees returned by every add, removal and fill are booked per order (fee per unit of liquidity, with a debt per order), so each order gets the fees earned while it was in the range. New orders pay principal only. Re-tested by HEY Research Lab at `5b130eb`. |
 
 Lower-severity notes from the same review: open `createPool` (listed under known limits), the `afterSwap` loop (fixed, see above), and dust-sized one-coin deposits on ElyoraStakes reverting when their swap fee exceeded the principal of one currency (no longer possible with the H-1 fix, which collects that fee before liquidity is added). ElyoraOrders: nothing Medium or higher.
 
@@ -80,7 +80,7 @@ Regression tests: `test/stakes.sim.mjs` checks that the swap fee of HYPE-only an
 
 Reported privately by ngominhtam1998 on commit `1406248`, before the updated ElyoraStakes was deployed. Thank you.
 
-The H-1 fix collects the swap fee before liquidity is added, but a depositor who already had a stake was brought up to date before that collection and synced after it, so the share of that fee earned by their existing stake was never credited and stayed in the vault. It only affected someone staking again with one coin, and only the updated contract, which is not deployed. Fixed by crediting the depositor right after that fee is collected and before their new liquidity counts (`_accrue` after `_collectFees` in `_deposit`). `test/stakes.sim.mjs` now has an existing staker stake again with one coin and checks that their share of the fee is credited (it was 0 before the fix).
+The H-1 fix collects the swap fee before liquidity is added, but a depositor who already had a stake was brought up to date before that collection and synced after it, so the share of that fee earned by their existing stake was never credited and stayed in the vault. It only affected someone staking again with one coin, and only the fixed code, before it was deployed. HEY Research Lab re-tested it at `5b130eb`: the stranded amount in their proof went from 0.0236 HYPE to 1 wei of rounding. Fixed by crediting the depositor right after that fee is collected and before their new liquidity counts (`_accrue` after `_collectFees` in `_deposit`). `test/stakes.sim.mjs` now has an existing staker stake again with one coin and checks that their share of the fee is credited (it was 0 before the fix).
 
 ## Off-chain review
 
@@ -100,7 +100,7 @@ The website and the keeper are part of what users trust, so they were reviewed t
 
 ## Beta
 
-- Deployed on Elysium as a beta: ElyoraStakes `0xd3F3d7423215F05DCC9880Ea639443337A33a696`, ElyoraOrders `0xFF9EfB93355364697D14Bdd9Fe89d09C2e5509Fd`, both verified.
+- Deployed on Elysium as a beta: ElyoraStakes `0x8f66554Ad5329A7c2C4cF763173E2Ab4475bdB12` (updated after the review; the previous `0xd3F3d7423215F05DCC9880Ea639443337A33a696` stays open for withdrawals and claims), ElyoraOrders `0xFF9EfB93355364697D14Bdd9Fe89d09C2e5509Fd`, all verified.
 - Beta cap on ElyoraStakes (about 200 HYPE of total deposits at deployment).
 - Independent audit before the cap is raised substantially.
 - Bug reports: see [SECURITY.md](SECURITY.md).
