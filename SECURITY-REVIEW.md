@@ -62,6 +62,21 @@ Findings: the three items marked above under known limits (hook gas, non-standar
 
 This pass missed the issue below in ElyoraStakes: the first point above holds for fees earned before a deposit, but not for the fee the deposit's own swap pays.
 
+## ElyoraFarm review (2 December 2026)
+
+ElyoraFarm was not part of the HEY Research Lab review. This is the team's own review, before deployment.
+
+- **Read against the checklist.** No owner, admin, pause or rescue function. Every function that changes state is `nonReentrant`, and state is updated before any transfer (`claim` zeroes the reward before sending HYPE; `withdraw` lowers the stake before sending tokens). `exit` is `withdraw` then `claim`, each locked on its own. Worst-case products stay near 1e57, far under 2^256 (about 1e77). Rewards flow per second, so staking right before a top-up and leaving right after earns only for the seconds staked; staking and leaving in one block earns nothing.
+- **One finding, fixed before deployment** (item 7 above): repeated dust top-ups could push the end of the reward stream back.
+- **Random actions on Elysium's own EVM** (`test/farm.fuzz.sim.mjs`, `eth_simulateV1`, nothing sent): 20 runs of 90 steps (1,800 actions) with the real ELYORA token, each step in its own block with an exact timestamp. Actions: stake, withdraw, claim, exit, top-ups from 604,800 wei to 50 HYPE (by `addRewards` and by plain transfer), jumps from 1 second to 3 days, and stretches with nobody staked. After every step, exact to the wei: the sum of stakes equals `totalStaked` and the farm's ELYORA balance; HYPE in equals HYPE paid (`RewardPaid` events) plus HYPE held; what is owed plus what is still to stream never exceeds the HYPE held; a top-up smaller than what is left never moves the end; nothing streams while nobody is staked. At the end every staker leaves with their whole stake and exactly what `earned` showed. All 20 runs pass; the most rounding dust left in a run was about 6.2 million wei (0.0000000000062 HYPE). A first version of this test on a local ganache chain gave false alarms: ganache's view calls and block times drift with the wall clock, so it could not check balances to the wei. The checks moved to `eth_simulateV1`, where every call in a block reads the same timestamp.
+- **The real ELYORA token on Elysium** (`test/farm.sim.mjs`, `eth_simulateV1`, nothing sent): deploy, two stakers, 7 HYPE over a week with a dust top-up after two days, claim, exit, withdraw. The week is paid out in full, split 3:1 like the stakes, the dust top-up leaves the end in place, nobody can withdraw more than their own stake, and the farm holds no ELYORA once everyone has left. 15 of 15 checks pass.
+
+Known limits, specific to ElyoraFarm:
+- HYPE rewards are paid with a plain call. A staker that is a contract which refuses HYPE cannot `claim` or `exit`, but can still `withdraw` its stake. Nobody else is affected.
+- ELYORA sent to the contract with a plain transfer instead of `stake` is not counted for anyone and cannot be recovered (there is no rescue function). HYPE sent with a plain transfer counts as a reward top-up.
+- Built for a plain ERC-20 such as ELYORA: a token that takes a fee when it is sent out, or that rebases, is not supported.
+- Rounding leaves dust: under one week's worth of wei per top-up (the reward rate is rounded down) plus a few wei per update.
+
 ## External review: HEY Research Lab (1 December 2026)
 
 HEY Research Lab reviewed `ElyoraHook`, `src/v4/V4.sol`, `ElyoraStakes` and `ElyoraOrders` at commit `23e2f80`, as one of their free reviews, and reported privately (GitHub advisory GHSA-h542-v2v4-r3fj) with a proof for each finding on a fork of Elysium, then re-tested the fixes at `5b130eb`. Thank you.
