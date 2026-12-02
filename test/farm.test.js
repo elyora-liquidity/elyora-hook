@@ -94,6 +94,45 @@ test('topping up rolls what was left into a new 7-day stream', async () => {
   near(await claimed(alice), E('11'), E('0.001'), 'alice gets everything');
 });
 
+test('a smaller top-up joins the current stream and keeps its end', async () => {
+  await w(st.connect(alice).stake(E('1000'), G));
+  await w(st.connect(funder).addRewards({ ...G, value: E('7') }));
+  const end = await st.periodFinish();
+  await travel(2 * DAY);
+  await w(st.connect(funder).addRewards({ ...G, value: E('1') })); // ~5 left, 1 added: same end, faster
+  assert.equal(await st.periodFinish(), end);
+  near((await st.rewardRate()) * (end - BigInt((await provider.getBlock('latest')).timestamp)), E('6'), E('0.001'), 'rest of the stream');
+  await travel(5 * DAY + 10);
+  near(await claimed(alice), E('8'), E('0.001'), 'alice gets everything by the original end');
+});
+
+test('dust top-ups every day cannot delay rewards', async () => {
+  await w(st.connect(alice).stake(E('1000'), G));
+  await w(st.connect(funder).addRewards({ ...G, value: E('7') }));
+  const end = await st.periodFinish();
+  for (let d = 0; d < 6; d++) {
+    await travel(DAY);
+    await w(st.connect(carol).addRewards({ ...G, value: 604800n })); // the smallest top-up the old code accepted
+    assert.equal(await st.periodFinish(), end, `day ${d + 1}: end moved`);
+  }
+  await travel(DAY + 10);
+  near(await claimed(alice), E('7'), E('0.001'), 'alice is paid in full by day 7'); // the old code had paid 4.62 by then
+});
+
+test('a smaller top-up while nobody is staked keeps the paused rest', async () => {
+  await w(st.connect(alice).stake(E('1000'), G));
+  await w(st.connect(funder).addRewards({ ...G, value: E('7') }));
+  await travel(2 * DAY);
+  await w(st.connect(alice).withdraw(E('1000'), G)); // ~5 left, paused
+  await travel(10 * DAY);
+  await w(st.connect(funder).addRewards({ ...G, value: E('1') }));
+  near(await st.rewardLeft(), E('6'), E('0.001'), 'paused rest plus the top-up');
+  await w(st.connect(bob).stake(E('1000'), G));
+  await travel(WEEK);
+  near(await claimed(bob), E('6'), E('0.001'), 'bob');
+  near(await claimed(alice), E('2'), E('0.001'), 'alice');
+});
+
 test('a plain HYPE transfer is a reward top-up', async () => {
   await w(st.connect(alice).stake(E('1000'), G));
   await w(funder.sendTransaction({ ...G, to: await st.getAddress(), value: E('3') }));

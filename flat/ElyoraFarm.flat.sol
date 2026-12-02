@@ -13,11 +13,13 @@ interface IERC20 {
 }
 
 /// @title Elyora Farm
-/// @notice Stake a token (ELYORA, or a share of an Elyora Stakes vault), earn HYPE. Anyone can add HYPE rewards; each top-up is spread over the next 7 days together with
-///         whatever was still left to pay. There is no owner, no admin key, no lock-up and no fee on staking or unstaking:
+/// @notice Stake a token (ELYORA, or a share of an Elyora Stakes vault), earn HYPE. Anyone can add HYPE rewards. A top-up at least as large as
+///         what is still left to pay starts a new 7-day stream with both; a smaller one is added to the current stream and keeps its end.
+///         There is no owner, no admin key, no lock-up and no fee on staking or unstaking:
 ///         staked tokens can always be withdrawn, and this contract cannot move it anywhere else.
-/// @dev Reward accounting follows the well-known Synthetix StakingRewards model, with two changes:
-///      rewards are paid in the native coin, and the stream pauses while nobody is staked instead of losing those rewards.
+/// @dev Reward accounting follows the well-known Synthetix StakingRewards model, with three changes:
+///      rewards are paid in the native coin, the stream pauses while nobody is staked instead of losing those rewards,
+///      and a small top-up cannot push the end of the stream back (in the original, repeated dust top-ups delay what stakers are owed).
 contract ElyoraFarm {
     uint256 public constant DURATION = 7 days;
     uint256 private constant PRECISION = 1e30;
@@ -143,15 +145,21 @@ contract ElyoraFarm {
 
     // ---------------- rewards ----------------
 
-    /// @notice Add HYPE rewards. They are streamed to stakers over the next 7 days, together with what was left.
+    /// @notice Add HYPE rewards. A top-up at least as large as what is left starts a new 7-day stream with both;
+    ///         a smaller one is added to the current stream, which keeps its end.
     function addRewards() public payable nonReentrant {
         if (msg.value == 0) revert ZeroAmount();
-        _update(address(0));
+        _update(address(0)); // while nobody is staked this also moves periodFinish so that the paused rest is still ahead
         uint256 left = block.timestamp < periodFinish ? (periodFinish - block.timestamp) * rewardRate : 0;
-        rewardRate = (msg.value + left) / DURATION;
+        if (msg.value >= left) {
+            rewardRate = (msg.value + left) / DURATION;
+            periodFinish = block.timestamp + DURATION;
+        } else {
+            // left > msg.value > 0, so periodFinish is still ahead: speed up the current stream instead of making it longer
+            rewardRate = (msg.value + left) / (periodFinish - block.timestamp);
+        }
         if (rewardRate == 0) revert ZeroAmount();
         lastUpdate = block.timestamp;
-        periodFinish = block.timestamp + DURATION;
         emit RewardAdded(msg.sender, msg.value, rewardRate, periodFinish);
     }
 

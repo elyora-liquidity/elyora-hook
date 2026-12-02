@@ -31,6 +31,7 @@ No contract has an owner, admin, pause, upgrade or rescue function.
 | 4 | All | The reentrancy lock started at 0 in some setups and blocked calls | Lock treats 0 and 1 as free, 2 as locked |
 | 5 | ElyoraStakes | A one-coin withdrawal into an empty pool counted unswapped tokens as swapped, leaving them stuck | Only what the pool actually took counts as swapped, and no swap is made into an empty pool |
 | 6 | ElyoraStakes | Same swap rule for one-coin deposits | Same fix |
+| 7 | ElyoraFarm | Every top-up restarted a 7-day stream with what was left, so anyone could send a dust top-up each day and keep pushing rewards back (the Synthetix original has the same behaviour). On a local chain, daily top-ups of 604,800 wei left a staker with 4.62 of 7 HYPE on day 7, paid in full only around day 14. Nothing was lost, only delayed | A top-up smaller than what is left is added to the current stream and keeps its end; only a top-up at least as large starts a new 7-day stream. `test/farm.test.js` replays the daily dust top-ups and checks the staker is paid in full by day 7 |
 
 ## Known limits and accepted risks
 

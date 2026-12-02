@@ -23,7 +23,7 @@ Main questions:
 | Contract | Lines | Notes |
 |---|---|---|
 | `src/ElyoraHook.sol` | ~390 | Dynamic fees and limit orders filled inside `afterSwap`. Known issue: the `afterSwap` loop has no upper bound (see SECURITY-REVIEW.md). |
-| `src/ElyoraFarm.sol` | ~160 | HYPE reward farm, Synthetix model. |
+| `src/ElyoraFarm.sol` | ~170 | Stake ELYORA, earn HYPE. Synthetix model with three changes: native HYPE rewards, the stream pauses while nobody is staked, and a top-up smaller than what is left cannot push the end of the stream back. Not part of the HEY Research Lab review yet. |
 
 ## 3. Off-chain
 
