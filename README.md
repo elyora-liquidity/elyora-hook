@@ -12,7 +12,7 @@ Swaps, liquidity shapes, one-coin deposits and Elyora Pools use Uniswap's own co
 
 | Contract | What it does | Status |
 |---|---|---|
-| `ElyoraFarm` | Stake any token, earn HYPE streamed over 7 days (a standalone reward contract) | Written and tested, not deployed |
+| `ElyoraFarm` | Stake any token, earn HYPE streamed over 7 days (a standalone reward contract) | Deployed, [`0x263c8C73C35DEEDd0A50995E020CeeC04DbbdC96`](https://elysium.kinetiq.xyz/address/0x263c8C73C35DEEDd0A50995E020CeeC04DbbdC96), verified on the explorer. Own review only, not externally audited |
 | `ElyoraHook` | Uniswap v4 hook: market-following fees, launch protection, limit orders that close themselves | Written and tested, not deployed |
 | `ElyoraStakes` | Deposit HYPE, ELYORA or both. The vault holds one wide position in the ELYORA / HYPE Elyora Pool (1%, no hook). Earn its trading fees plus HYPE rewards | **Live (beta, capped)**, [✓ verified](https://elysium.kinetiq.xyz/address/0x8f66554Ad5329A7c2C4cF763173E2Ab4475bdB12?tab=contract). Previous contract open for withdrawals |
 | `ElyoraOrders` | Limit orders on any v4 pool, including Montra pools. Settled by the Elyora bot (or anyone) once the price crosses, then claimed. 1% of what the order bought | **Live (beta)**, [✓ verified](https://elysium.kinetiq.xyz/address/0xFF9EfB93355364697D14Bdd9Fe89d09C2e5509Fd?tab=contract) |

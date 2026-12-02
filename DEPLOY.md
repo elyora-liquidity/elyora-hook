@@ -73,4 +73,9 @@ Add the addresses to the README under *Deployed addresses* and to elyora.io/docs
 ## Not deployed for now
 
 - `ElyoraHook`: needs a CREATE2 deployment to an address ending in `0x20C0`. Not needed for Stakes or limit orders.
-- `ElyoraFarm`: standalone reward contract. ElyoraStakes has its own HYPE rewards, so it is not needed.
+- (`ElyoraFarm` is deployed, see below.)
+
+## ElyoraFarm
+
+Deployed at `0x263c8C73C35DEEDd0A50995E020CeeC04DbbdC96` (constructor: the ELYORA token `0x335D0E915af9d11489b8502FE980aCd5660C7796`). Verified on the explorer.
+Compiler for this contract: solc 0.8.24, optimizer 200 runs, **viaIR off**, EVM shanghai (the other contracts use viaIR). The header of `flat/ElyoraFarm.flat.sol` still says viaIR: it was left unchanged so the source matches what is on chain; the explorer shows the real settings. The deployed bytecode was run through `test/farm.sim.mjs` and `test/farm.fuzz.sim.mjs` (the viaIR build passes the same tests).

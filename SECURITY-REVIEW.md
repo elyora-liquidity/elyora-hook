@@ -64,7 +64,7 @@ This pass missed the issue below in ElyoraStakes: the first point above holds fo
 
 ## ElyoraFarm review (2 December 2026)
 
-ElyoraFarm was not part of the HEY Research Lab review. This is the team's own review, before deployment.
+ElyoraFarm was not part of the HEY Research Lab review. This is the team's own review, done before deployment. It is deployed at `0x263c8C73C35DEEDd0A50995E020CeeC04DbbdC96` (verified on the explorer; compiled with viaIR off, optimizer 200, shanghai). The deployed bytecode itself passed the 15 simulation checks and the 20 random-action runs below; the viaIR build passes them too.
 
 - **Read against the checklist.** No owner, admin, pause or rescue function. Every function that changes state is `nonReentrant`, and state is updated before any transfer (`claim` zeroes the reward before sending HYPE; `withdraw` lowers the stake before sending tokens). `exit` is `withdraw` then `claim`, each locked on its own. Worst-case products stay near 1e57, far under 2^256 (about 1e77). Rewards flow per second, so staking right before a top-up and leaving right after earns only for the seconds staked; staking and leaving in one block earns nothing.
 - **One finding, fixed before deployment** (item 7 above): repeated dust top-ups could push the end of the reward stream back.

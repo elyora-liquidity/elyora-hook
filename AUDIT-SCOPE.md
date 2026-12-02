@@ -8,9 +8,10 @@ What we are asking reviewers to look at, in order of priority.
 |---|---|---|
 | `src/ElyoraStakes.sol` | ~480 | `0x8f66554Ad5329A7c2C4cF763173E2Ab4475bdB12` (previous: `0xd3F3d7423215F05DCC9880Ea639443337A33a696`) |
 | `src/ElyoraOrders.sol` | ~260 | `0xFF9EfB93355364697D14Bdd9Fe89d09C2e5509Fd` |
+| `src/ElyoraFarm.sol` | ~170 | `0x263c8C73C35DEEDd0A50995E020CeeC04DbbdC96` (own review only, not part of the HEY Research Lab review) |
 | `src/v4/V4.sol` (shared types and math) | ~120 | |
 
-Both are verified on the explorer. Compiler: solc 0.8.24, optimizer 200 runs, viaIR, EVM shanghai.
+All are verified on the explorer. Compiler: solc 0.8.24, optimizer 200 runs, EVM shanghai, viaIR on for Stakes and Orders, off for Farm.
 
 Main questions:
 - Can anyone take or lock funds that are not theirs (deposits, rewards, orders, protocol fees)?
@@ -23,7 +24,6 @@ Main questions:
 | Contract | Lines | Notes |
 |---|---|---|
 | `src/ElyoraHook.sol` | ~390 | Dynamic fees and limit orders filled inside `afterSwap`. Known issue: the `afterSwap` loop has no upper bound (see SECURITY-REVIEW.md). |
-| `src/ElyoraFarm.sol` | ~170 | Stake ELYORA, earn HYPE. Synthetix model with three changes: native HYPE rewards, the stream pauses while nobody is staked, and a top-up smaller than what is left cannot push the end of the stream back. Not part of the HEY Research Lab review yet. |
 
 ## 3. Off-chain
 
